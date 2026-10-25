@@ -15,6 +15,7 @@ TOOL_LABELS = {
     "angle": "Angle",
     "circle": "Circle",
     "freehand": "Draw",
+    "vertical": "Vertical",
     "text": "Text",
 }
 COLORS = [

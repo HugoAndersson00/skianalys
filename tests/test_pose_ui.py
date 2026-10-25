@@ -63,7 +63,7 @@ def test_saved_tracking_is_shown(qtbot, tmp_path, clip):
     w.playback.seek(30)
     qtbot.waitUntil(lambda: w.playback.shown_index == 30, timeout=3000)
     assert item.keypoints[0][0] == pytest.approx(70, abs=0.5)
-    assert "Left knee</span> <b>" in w.angle_panel.readout.text()
+    assert "Left hip</span> <b>" in w.angle_panel.readout.text()
     assert w.angle_panel.playheads[0].value() == pytest.approx(1.0, abs=0.02)
 
     QTest.keyClick(w, Qt.Key.Key_B)  # hide the skeleton

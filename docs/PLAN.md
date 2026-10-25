@@ -74,7 +74,7 @@ Key design points:
 Caveat to show in the UI: these are 2D projected angles. They compare well for the same camera position across runs, not as absolute 3D values.
 
 ## Milestones (each one gives a usable app)
-Status: M0-M5 done (2026-10-25). M5 uses its own port of rtmlib's YOLOX/RTMPose code on onnxruntime (no rtmlib dependency), models downloaded once to %LOCALAPPDATA%\Skianalys\models. Per-clip sidecar files hold run details, drawings and markers; the video folder acts as the project (no separate project file). Real footage is 1080p50 H.264 from one camera, GOP 24.
+Status: M0-M6 done (2026-10-25). M6 approximates the centre of mass a quarter of the way from hips to shoulders, uses robust (10/90 %) per-turn peaks, and determines the inside knee from the lean direction rather than left/right labels. Fore/aft was left out: it needs a side view and the direction of travel. M5 uses its own port of rtmlib's YOLOX/RTMPose code on onnxruntime (no rtmlib dependency), models downloaded once to %LOCALAPPDATA%\Skianalys\models. Per-clip sidecar files hold run details, drawings and markers; the video folder acts as the project (no separate project file). Real footage is 1080p50 H.264 from one camera, GOP 24.
 
 1. **M0 Setup**: git init, uv project, ruff/pytest, CI-free local scripts, an app window that opens a video.
 2. **M1 Player**: frame-accurate stepping, scrubbing, speed 0.05×–2×, J/K/L + arrow keys, zoom/pan, loop region, recent files.

@@ -1,7 +1,9 @@
-"""Compare split times of several runs, gate by gate."""
+"""Compare runs: split times gate by gate, and technique averaged over their turns."""
 
 from __future__ import annotations
 
+import logging
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, Qt
@@ -21,16 +23,29 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from skianalys.core.analysis.runs import ClipAnalysis, analyse_file
+from skianalys.core.analysis.turns import averages
 from skianalys.core.clipdata import ClipData, clips_with_data
 from skianalys.core.csvexport import write_csv
 from skianalys.core.markers import TIMING_KINDS
 from skianalys.core.timing import Comparison, Run, compare
 
+log = logging.getLogger(__name__)
+
 GAIN = QColor("#1f9d4a")
+TECHNIQUE_KEYS = (
+    "Duration (s)",
+    "Max inclination (°)",
+    "Max angulation (°)",
+    "Outside knee min (°)",
+    "Inside knee min (°)",
+    "Peak at (% of turn)",
+)
 LOSS = QColor("#d0342c")
 
 
@@ -56,6 +71,7 @@ class CompareDialog(QDialog):
         self.current = current
         self.comparison: Comparison | None = None
         self.side_by_side: tuple[Path, Path] | None = None  # chosen with the button
+        self._analyses: dict[Path, ClipAnalysis | None] = {}
         self.clips = [(video, data) for video, data in clips_with_data(folder) if timed(data)]
         current_data = next((d for v, d in self.clips if v == current), None)
         self.session = current_data.run.session_key if current_data else None
@@ -90,9 +106,8 @@ class CompareDialog(QDialog):
         left_layout.addWidget(QLabel("<b>Runs</b> (with at least two timing markers)"))
         left_layout.addWidget(self.same_session)
         left_layout.addWidget(self.run_list)
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        times_tab = QWidget()
+        right_layout = QVBoxLayout(times_tab)
         modes = QHBoxLayout()
         modes.addWidget(self.show_elapsed)
         modes.addWidget(self.show_section)
@@ -100,9 +115,22 @@ class CompareDialog(QDialog):
         right_layout.addLayout(modes)
         right_layout.addWidget(self.table, 1)
         right_layout.addWidget(self.info)
+        self.technique = QTableWidget()
+        self.technique.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.technique.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.technique_info = QLabel()
+        self.technique_info.setWordWrap(True)
+        technique_tab = QWidget()
+        technique_layout = QVBoxLayout(technique_tab)
+        technique_layout.addWidget(self.technique, 1)
+        technique_layout.addWidget(self.technique_info)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(times_tab, "Times")
+        self.tabs.addTab(technique_tab, "Technique")
+        self.tabs.currentChanged.connect(self._update_technique)
         splitter = QSplitter()
         splitter.addWidget(left)
-        splitter.addWidget(right)
+        splitter.addWidget(self.tabs)
         splitter.setSizes([330, 670])
         buttons = QHBoxLayout()
         buttons.addWidget(self.side_button)
@@ -166,6 +194,7 @@ class CompareDialog(QDialog):
         runs = self.selected_runs()
         self.side_button.setEnabled(len(runs) == 2)
         self.comparison = compare(runs) if len(runs) >= 2 else None
+        self._update_technique()
         self.table.clear()
         c = self.comparison
         if c is None:
@@ -230,7 +259,84 @@ class CompareDialog(QDialog):
 
     # --- export --------------------------------------------------------------------------
 
+    # --- technique -----------------------------------------------------------------------
+
+    def analysis(self, video: Path) -> ClipAnalysis | None:
+        """The clip's metrics and turns, from its saved tracking (cached)."""
+        if video not in self._analyses:
+            try:
+                self._analyses[video] = analyse_file(video, dict(self.clips)[video])
+            except Exception:  # unreadable tracking: shown as not tracked
+                log.exception("Could not analyse %s", video)
+                self._analyses[video] = None
+        return self._analyses[video]
+
+    def _technique_columns(self) -> list[tuple[str, list | None]]:
+        """(run name, its turn stats or None) per ticked run, fastest first if timed."""
+        paths = self.selected_paths()
+        c = self.comparison
+        order = c.total_order if c else range(len(paths))
+        columns = []
+        for r in order:
+            video = paths[r]
+            name = dict(self.clips)[video].run.display_name(video.stem)
+            analysis = self.analysis(video) if self.tabs.currentIndex() == 1 else None
+            if analysis is None:
+                columns.append((name, None))
+            elif c is not None:  # only the part of the course every run has
+                points = c.runs[r].points()
+                columns.append(
+                    (name, analysis.stats_between(points[c.keys[0]], points[c.keys[-1]]))
+                )
+            else:
+                columns.append((name, analysis.stats))
+        return columns
+
+    def _update_technique(self) -> None:
+        if self.tabs.currentIndex() != 1:
+            return
+        columns = self._technique_columns()
+        rows = [("Turns (left / right)", None, None)] + [
+            (f"{key} – {side}", key, side) for key in TECHNIQUE_KEYS for side in ("left", "right")
+        ]
+        self.technique.clear()
+        self.technique.setColumnCount(len(columns))
+        self.technique.setRowCount(len(rows))
+        self.technique.setHorizontalHeaderLabels([name for name, _ in columns])
+        self.technique.setVerticalHeaderLabels([label for label, _, _ in rows])
+        for col, (_, stats) in enumerate(columns):
+            for row, (_, key, side) in enumerate(rows):
+                if stats is None:
+                    text = "not tracked" if row == 0 else ""
+                elif key is None:
+                    left = sum(s.turn.side == "left" for s in stats)
+                    text = f"{left} / {len(stats) - left}"
+                else:
+                    value = averages(stats, side).get(key, math.nan)
+                    text = (
+                        "–"
+                        if math.isnan(value)
+                        else (f"{value:.2f}" if key == "Duration (s)" else f"{value:.0f}")
+                    )
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.technique.setItem(row, col, item)
+        c = self.comparison
+        where = (
+            f"turns between {c.label(0)} and {c.label(len(c.keys) - 1)}, the part every run has"
+            if c
+            else "all complete turns in each clip"
+        )
+        self.technique_info.setText(
+            f"Averages over the {where}. Runs need tracking (Analysis → Track skier). Left and "
+            "right are as seen in the video. Inclination and angulation compare well between "
+            "runs filmed from the same spot, best from behind or in front."
+        )
+
     def export_csv(self) -> None:
+        if self.tabs.currentIndex() == 1:
+            self._export_technique()
+            return
         c = self.comparison
         if c is None:
             return
@@ -255,4 +361,26 @@ class CompareDialog(QDialog):
                     c.section_delta(r, i),
                 ]
             rows.append(row)
+        write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
+
+    def _export_technique(self) -> None:
+        columns = self._technique_columns()
+        if not columns:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export technique", "technique.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        header = ["Measure", "Side", *(name for name, _ in columns)]
+        rows = []
+        for key in TECHNIQUE_KEYS:
+            for side in ("left", "right"):
+                values = [
+                    averages(stats, side).get(key) if stats is not None else None
+                    for _, stats in columns
+                ]
+                rows.append(
+                    [key, side, *(None if v is None or math.isnan(v) else v for v in values)]
+                )
         write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())

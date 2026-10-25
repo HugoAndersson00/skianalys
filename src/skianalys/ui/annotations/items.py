@@ -24,7 +24,7 @@ OUTLINE = QColor(0, 0, 0, 110)  # keeps light colours visible on snow
 EVERYWHERE = QRectF(-1e6, -1e6, 2e6, 2e6)  # few items: skip bounding-box bookkeeping
 
 # Which points can be dragged individually (freehand and text only move as a whole).
-HANDLE_KINDS = {"line", "arrow", "angle", "circle"}
+HANDLE_KINDS = {"line", "arrow", "angle", "circle", "vertical"}
 
 
 def text_font(drawing: Drawing) -> QFont:
@@ -97,7 +97,17 @@ class DrawingItem(QGraphicsItem):
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 draw()
 
-        if d.kind in ("line", "arrow"):
+        if d.kind == "vertical":
+            dashed = QPen(pen)
+            dashed.setStyle(Qt.PenStyle.DashLine)
+            for p in (outline, dashed):
+                painter.setPen(p)
+                painter.drawLine(pts[0], pts[1])
+            top = min(pts, key=lambda p: p.y())
+            font = QFont()
+            font.setPixelSize(12)
+            _label(painter, top - QPointF(0, 14), "vertical", color, font)
+        elif d.kind in ("line", "arrow"):
             stroke(lambda: painter.drawLine(pts[0], pts[1]))
             if d.kind == "arrow":
                 self._arrowhead(painter, pts[0], pts[1], color, d.width)

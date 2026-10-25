@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import numpy as np
 from PySide6.QtCore import QThread, Signal
 
 from skianalys.core.pose.models import DETECTOR, POSE, download_model, find_model
@@ -68,6 +69,7 @@ class PoseJob(QThread):
                     progress=lambda done, total: self.progress.emit("Tracking", done, total),
                     cancelled=lambda: self._cancel,
                 )
+                track.times = np.array([dec.info.time_of(i) for i in range(len(dec))])
             save_track(self.video, track)
             self.succeeded.emit(track)
         except TrackingCancelled:

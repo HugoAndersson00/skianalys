@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 from PySide6.QtCore import QLocale, QPoint, QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (
@@ -22,6 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from skianalys.core.analysis.metrics import Metrics, graph_series
+from skianalys.core.analysis.runs import analyse
+from skianalys.core.analysis.turns import TurnStats, averages
 from skianalys.core.csvexport import write_csv
 from skianalys.core.pose.processing import Pose, process
 from skianalys.core.pose.track import PoseTrack, load_track, pose_path
@@ -38,6 +42,7 @@ from skianalys.ui.pose_job import PoseJob
 from skianalys.ui.pose_view import PickHandler, PoseOverlay
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
+from skianalys.ui.turns_panel import TurnsPanel
 
 VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.mts);;All files (*)"
 MAX_RECENT = 10
@@ -118,6 +123,19 @@ class MainWindow(QMainWindow):
         self.angle_dock.setWidget(self.angle_panel)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.angle_dock)
         self.angle_dock.hide()  # shown once a clip is tracked
+        self.metrics: Metrics | None = None
+        self.turn_stats: list[TurnStats] = []
+        self._times = np.zeros(0)  # clip time of every frame
+        self._verticals: list = []  # the vertical references the metrics were computed with
+        self.turns_panel = TurnsPanel()
+        self.turns_panel.seek_requested.connect(self._seek_paused)
+        self.turns_panel.export_requested.connect(self.export_turns)
+        self.turns_dock = QDockWidget("Turns", self)
+        self.turns_dock.setObjectName("turns")
+        self.turns_dock.setWidget(self.turns_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.turns_dock)
+        self.tabifyDockWidget(self.timing_dock, self.turns_dock)
+        self.timing_dock.raise_()
         self.progress_label = QLabel()
         self.progress_bar = QProgressBar()
         self.progress_bar.setMaximumWidth(220)
@@ -239,10 +257,16 @@ class MainWindow(QMainWindow):
             analysis_menu, "Delete tracking...", QKeySequence(), self.delete_tracking
         )
         self.delete_pose_action.setEnabled(False)
+        analysis_menu.addSeparator()
+        self._add_action(
+            analysis_menu, "Export metrics per frame as CSV...", QKeySequence(), self.export_metrics
+        )
+        self._add_action(analysis_menu, "Export turns as CSV...", QKeySequence(), self.export_turns)
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.timing_dock.toggleViewAction())
         view_menu.addAction(self.angle_dock.toggleViewAction())
+        view_menu.addAction(self.turns_dock.toggleViewAction())
         view_menu.addSeparator()
         self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self.view.fit)
         self._add_action(
@@ -338,6 +362,7 @@ class MainWindow(QMainWindow):
         self.undo_group.addStack(document.undo_stack)
         self.undo_group.setActiveStack(document.undo_stack)
         layer.context_menu_requested.connect(self._drawing_menu)
+        layer.changed.connect(self._on_drawings_changed)
         layer.tool_changed.connect(lambda tool: self.statusBar().showMessage(TOOL_HINTS[tool]))
         document.save_failed.connect(lambda msg: self.statusBar().showMessage(msg, 10000))
         document.markers_changed.connect(self._on_markers_changed)
@@ -485,7 +510,7 @@ class MainWindow(QMainWindow):
     def _on_markers_changed(self) -> None:
         if self.document:
             self.timeline.set_markers(self.document.data.markers)
-            self.angle_panel.set_markers(self.document.data.markers)
+            self._update_analysis()  # edge change markers decide the turns
             self.timing_panel.show_frame(self.playback.shown_index if self.playback else 0)
 
     def _add_marker(self, kind: str) -> None:
@@ -696,17 +721,97 @@ class MainWindow(QMainWindow):
         info = self.playback.info if self.playback else None
         self.pose = process(track, info.average_fps or 25) if track is not None and info else None
         self.pose_overlay.set_pose(self.pose)
-        self.angle_panel.set_pose(self.pose, info if self.pose else None)
-        if self.pose is not None:
-            if self.document:
-                self.angle_panel.set_markers(self.document.data.markers)
-            self.angle_panel.set_frame(self.playback.shown_index)
-            if not self.angle_dock.isVisible():
-                self.angle_dock.show()
-                self.resizeDocks(
-                    [self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical
-                )
+        self._times = (
+            np.array([info.time_of(i) for i in range(info.frame_count)]) if info else np.zeros(0)
+        )
+        self._update_analysis()
+        if self.pose is not None and not self.angle_dock.isVisible():
+            self.angle_dock.show()
+            self.resizeDocks(
+                [self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical
+            )
         self.delete_pose_action.setEnabled(self.pose is not None)
+
+    # --- technique metrics ----------------------------------------------------------------
+
+    def _vertical_refs(self) -> list:
+        drawings = self.document.data.drawings if self.document else []
+        return [(d.frame, tuple(d.points)) for d in drawings if d.kind == "vertical"]
+
+    def _on_drawings_changed(self) -> None:
+        if self._vertical_refs() != self._verticals:  # other drawings don't affect metrics
+            self._update_analysis()
+
+    def _update_analysis(self) -> None:
+        """Recompute metrics and turns (after tracking, markers or vertical references
+        change) and show them in the Angles and Turns panels."""
+        pose, doc, pb = self.pose, self.document, self.playback
+        self._verticals = self._vertical_refs()
+        if pose is None or doc is None or pb is None:
+            self.metrics, self.turn_stats = None, []
+            self.angle_panel.set_data(None, [], [])
+            self.turns_panel.set_stats([], None)
+            return
+        analysis = analyse(pose, doc.data, self._times)
+        self.metrics, self.turn_stats = analysis.metrics, analysis.stats
+        self.angle_panel.set_data(self._times, graph_series(pose, self.metrics), analysis.turns)
+        self.angle_panel.set_markers(doc.data.markers)
+        self.angle_panel.set_frame(max(pb.shown_index, 0))
+        self.turns_panel.set_stats(self.turn_stats, self._times)
+
+    def _csv_path(self, title: str, suffix: str) -> str | None:
+        if not self.document:
+            return None
+        video = self.document.video_path
+        default = str(video.with_name(f"{video.stem} {suffix}.csv"))
+        path, _ = QFileDialog.getSaveFileName(self, title, default, "CSV (*.csv)")
+        return path or None
+
+    def export_turns(self) -> None:
+        if not self.turn_stats:
+            QMessageBox.information(self, "Export turns", "No turns yet: track the skier first.")
+            return
+        path = self._csv_path("Export turns", "turns")
+        if not path:
+            return
+        keys = list(self.turn_stats[0].values())
+        header = ["Turn", "Side", "Start (s)", "End (s)", *keys]
+        rows = [
+            [i + 1, s.turn.side, self._times[s.turn.start], self._times[s.turn.end],
+             *(float(v) for v in s.values().values())]
+            for i, s in enumerate(self.turn_stats)
+        ]  # fmt: skip
+        for label, side in (
+            ("Average left", "left"),
+            ("Average right", "right"),
+            ("Average", None),
+        ):
+            values = averages(self.turn_stats, side)
+            rows.append([label, side or "", None, None, *(values.get(k) for k in keys)])
+        write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
+        self.statusBar().showMessage(f"Saved {path}", 6000)
+
+    def export_metrics(self) -> None:
+        if self.metrics is None or self.pose is None:
+            QMessageBox.information(self, "Export metrics", "Track the skier first.")
+            return
+        path = self._csv_path("Export metrics per frame", "metrics")
+        if not path:
+            return
+        series = graph_series(self.pose, self.metrics)
+        extra = {
+            "Shoulder tilt": self.metrics.shoulder_tilt,
+            "Stance width": self.metrics.stance_width,
+        }
+        header = ["Frame", "Time (s)", *(s.name for s in series), *extra]
+        rows = []
+        for i in range(len(self._times)):
+            values = [s.values[i] for s in series] + [v[i] for v in extra.values()]
+            rows.append(
+                [i + 1, float(self._times[i]), *(None if np.isnan(v) else float(v) for v in values)]
+            )
+        write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
+        self.statusBar().showMessage(f"Saved {path}", 6000)
 
     def delete_tracking(self) -> None:
         if not (self.document and self.pose is not None):

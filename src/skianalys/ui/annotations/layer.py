@@ -13,7 +13,7 @@ from skianalys.core.annotations import Drawing, distance_to, snap_direction
 from skianalys.ui.annotations.items import HANDLE_KINDS, HANDLE_SIZE, DrawingItem, text_box
 from skianalys.ui.document import ClipDocument
 
-TOOLS = ("select", "line", "arrow", "angle", "circle", "freehand", "text")
+TOOLS = ("select", "line", "arrow", "angle", "circle", "freehand", "text", "vertical")
 TOOL_HINTS = {
     "select": "Select: click a drawing to select, drag to move, drag its handles to reshape",
     "line": "Line: drag from start to end (Shift snaps to 45°)",
@@ -22,6 +22,8 @@ TOOL_HINTS = {
     "circle": "Circle: drag from the centre outwards",
     "freehand": "Freehand: drag to draw",
     "text": "Text: click where the text should go",
+    "vertical": "Vertical reference: drag along a gate pole or tree; lean is measured against "
+    "it (add more where the camera tilts)",
 }
 HIT_TOLERANCE = 7  # screen pixels
 MIN_SIZE = 4  # screen pixels; smaller drags are treated as accidental clicks

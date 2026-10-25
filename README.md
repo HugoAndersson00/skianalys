@@ -60,6 +60,7 @@ Click or drag on the timeline to scrub.
 | 5 | Circle: drag from the centre |
 | 6 | Freehand: drag |
 | 7 | Text: click, type |
+| 8 | Vertical reference: drag along a gate pole (see Technique metrics) |
 | Esc | Cancel the drawing in progress, deselect, or go back to Select |
 | Delete | Delete the selected drawing |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -127,6 +128,31 @@ bar. The first time, the pose models (about 70 MB) are downloaded once.
 - Results are 2D angles in the image. They compare well between runs filmed from the
   same spot, not as absolute 3D joint angles.
 - The compare window shows both runs' skeletons when both clips are tracked.
+
+## Technique metrics and turns
+
+Once a clip is tracked:
+
+- **Inclination**: feet to centre of mass against vertical (peak toward the inside).
+- **Angulation**: how much more the legs are inclined than the upper body (positive =
+  angulated, around 0 = banking with the whole body in one line).
+- **Inside / outside knee**: the inside leg is the one toward the lean, so this works
+  even when the model mixes up left and right.
+- **Turns** are found where the inclination changes side, or taken from your edge
+  change markers (E) when the clip has at least two. The **Turns** tab (next to Timing)
+  lists each turn and the averages for left and right turns; double-click a row to go
+  there. The Angles graphs shade left turns blue and right turns orange.
+- **Vertical** tool (8): drag along a gate pole or tree to tell the app where true
+  vertical is when the camera is tilted. Add more references where the camera tilts
+  differently; the angle changes smoothly between them.
+- **Compare runs → Technique** compares the turn averages of tracked runs over the part
+  of the course they all have.
+- Analysis → Export metrics per frame / turns as CSV.
+
+Peaks per turn ignore the 10 % most extreme frames, so a few bad detections don't
+decide them. Inclination and angulation describe sideways lean: they are meaningful for
+clips filmed from behind or in front; from the side they mostly show fore/aft. All
+angles are 2D, in the image: compare runs filmed from the same spot.
 
 ## Saved data
 

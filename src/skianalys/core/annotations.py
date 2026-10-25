@@ -12,7 +12,9 @@ from dataclasses import asdict, dataclass, field, fields
 
 Point = tuple[float, float]
 
-KINDS = ("line", "arrow", "angle", "circle", "freehand", "text")
+# "vertical" is a reference line along something truly vertical (a gate pole), used to
+# measure lean against true vertical when the camera is tilted (see analysis.metrics).
+KINDS = ("line", "arrow", "angle", "circle", "freehand", "text", "vertical")
 FADE_FRAMES = 12  # outside its visible range a drawing fades out over this many frames
 
 
@@ -20,7 +22,7 @@ FADE_FRAMES = 12  # outside its visible range a drawing fades out over this many
 class Drawing:
     """One drawing. Point meaning depends on ``kind``:
 
-    line, arrow: start, end | angle: first arm end, vertex, second arm end |
+    line, arrow, vertical: start, end | angle: first arm end, vertex, second arm end |
     circle: centre, a point on the rim | freehand: the path | text: top-left anchor
     """
 
