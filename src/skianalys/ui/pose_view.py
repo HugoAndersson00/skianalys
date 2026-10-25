@@ -22,10 +22,24 @@ TORSO_COLOR = QColor("#ffffff")
 OUTLINE = QColor(0, 0, 0, 130)
 EVERYWHERE = QRectF(-1e6, -1e6, 2e6, 2e6)
 
+# Full-size lines and joints from this on-screen body height (pixels) upwards; a smaller
+# skier gets a proportionally finer skeleton, so it doesn't hide the body.
+FULL_SIZE_HEIGHT = 200
+MIN_SCALE = 0.4
+LINE_WIDTH, OUTLINE_WIDTH, JOINT_RADIUS = 2.5, 5.0, 3.5
+
+
+def skeleton_scale(points: list[QPointF]) -> float:
+    """How big to draw the skeleton (MIN_SCALE..1), from the body's height on screen."""
+    if len(points) < 2:
+        return 1.0
+    ys = [p.y() for p in points]
+    return min(max((max(ys) - min(ys)) / FULL_SIZE_HEIGHT, MIN_SCALE), 1.0)
+
 
 class SkeletonItem(QGraphicsItem):
-    """One frame's skeleton. Lines are drawn in screen pixels (readable at any zoom);
-    unsure joints are drawn dashed and faint."""
+    """One frame's skeleton. Lines are drawn in screen pixels, finer for a skier who is
+    small on screen (see skeleton_scale); unsure joints are drawn dashed and faint."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -47,6 +61,7 @@ class SkeletonItem(QGraphicsItem):
         pts = [transform.map(QPointF(float(x), float(y))) for x, y in self.keypoints]
         ok = [not np.isnan(x) for x, _ in self.keypoints]
         sure = [s >= RELIABLE_SCORE for s in self.scores]
+        scale = skeleton_scale([p for p, good in zip(pts, ok, strict=True) if good])
         painter.save()
         painter.resetTransform()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -59,7 +74,8 @@ class SkeletonItem(QGraphicsItem):
                 if not (ok[a] and ok[b]):
                     continue
                 confident = sure[a] and sure[b]
-                for pen_color, width in ((OUTLINE, 5.0), (color, 2.5)):
+                for pen_color, width in ((OUTLINE, OUTLINE_WIDTH), (color, LINE_WIDTH)):
+                    width *= scale
                     pen = QPen(pen_color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
                     if not confident:
                         pen.setStyle(Qt.PenStyle.DashLine)
@@ -68,7 +84,8 @@ class SkeletonItem(QGraphicsItem):
                         pen.setColor(c)
                     painter.setPen(pen)
                     painter.drawLine(pts[a], pts[b])
-        painter.setPen(QPen(OUTLINE, 1.5))
+        painter.setPen(QPen(OUTLINE, 1.5 * scale))
+        radius = JOINT_RADIUS * scale
         for j, p in enumerate(pts):
             if not ok[j] or j in (1, 2, 3, 4):  # eyes and ears add clutter
                 continue
@@ -83,7 +100,7 @@ class SkeletonItem(QGraphicsItem):
                 color = QColor(color)
                 color.setAlphaF(0.4)
             painter.setBrush(color)
-            painter.drawEllipse(p, 3.5, 3.5)
+            painter.drawEllipse(p, radius, radius)
         painter.restore()
 
 

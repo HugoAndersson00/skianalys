@@ -154,3 +154,16 @@ def test_compare_window_shows_skeletons(qtbot, tmp_path, cfr_video):
     assert w.skeletons[0].item.isVisible()
     w.show_skeletons.setChecked(False)
     assert not w.skeletons[0].item.isVisible()
+
+
+def test_skeleton_gets_finer_for_a_small_skier():
+    from PySide6.QtCore import QPointF
+
+    from skianalys.ui.pose_view import MIN_SCALE, skeleton_scale
+
+    def body(height):
+        return [QPointF(100, 100), QPointF(110, 100 + height)]
+
+    assert skeleton_scale(body(400)) == 1.0  # close-up or zoomed in: full size
+    assert skeleton_scale(body(100)) == pytest.approx(0.5)
+    assert skeleton_scale(body(20)) == MIN_SCALE  # never thinner than this
