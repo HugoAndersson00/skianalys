@@ -55,6 +55,7 @@ source code).
 | Mouse wheel | Zoom around the pointer (Ctrl+Plus / Ctrl+Minus zoom the centre) |
 | Drag (zoomed) | Pan |
 | Ctrl+0 or double-click | Fit to window |
+| C | Follow cam: zoom in and keep the tracked skier centred (see Body tracking) |
 
 Click or drag on the timeline to scrub.
 
@@ -135,6 +136,10 @@ bar. The first time, the pose models (about 70 MB) are downloaded once.
   right leg; both legs' curves are still correct relative to each other.
 - Results are 2D angles in the image. They compare well between runs filmed from the
   same spot, not as absolute 3D joint angles.
+- **Follow cam** (C, View → Follow skier): zooms in so the skier fills about half the
+  view and keeps them centred while playing or stepping, on a smoothed camera path.
+  The wheel still zooms; dragging the view, C or Ctrl+0 stops it. The compare window
+  has **Follow skiers** for both runs, and video export can follow the skier too.
 - The compare window shows both runs' skeletons when both clips are tracked.
 
 ## Technique metrics and turns

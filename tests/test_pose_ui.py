@@ -64,7 +64,8 @@ def test_saved_tracking_is_shown(qtbot, tmp_path, clip):
     qtbot.waitUntil(lambda: w.playback.shown_index == 30, timeout=3000)
     assert item.keypoints[0][0] == pytest.approx(70, abs=0.5)
     assert "Left hip</span> <b>" in w.angle_panel.readout.text()
-    assert w.angle_panel.playheads[0].value() == pytest.approx(1.0, abs=0.02)
+    # The graphs follow at most every 80 ms during playback: wait for them to catch up.
+    qtbot.waitUntil(lambda: abs((w.angle_panel.playhead.time or 0) - 1.0) < 0.02, timeout=1000)
 
     QTest.keyClick(w, Qt.Key.Key_B)  # hide the skeleton
     assert not item.isVisible()

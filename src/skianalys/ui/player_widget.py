@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
 
@@ -61,6 +61,9 @@ class PlayerView(QGraphicsView):
     zoomed in; double-click fits again.
     """
 
+    panned = Signal()  # the user dragged the view (e.g. to stop a follow cam)
+    zoomed = Signal()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
@@ -106,6 +109,11 @@ class PlayerView(QGraphicsView):
         )
         self.scale(new_zoom / self.zoom, new_zoom / self.zoom)
         self.zoom = new_zoom
+        self.zoomed.emit()
+
+    def zoom_to(self, zoom: float) -> None:
+        """Zoom (relative to fit) around the view centre."""
+        self.zoom_by(zoom / self.zoom)
 
     # --- events --------------------------------------------------------------------------
 
@@ -170,6 +178,7 @@ class PlayerView(QGraphicsView):
         h, v = self.horizontalScrollBar(), self.verticalScrollBar()
         h.setValue(h.value() - round(delta.x()))
         v.setValue(v.value() - round(delta.y()))
+        self.panned.emit()
 
     def mouseReleaseEvent(self, event) -> None:
         if self._pan_from is not None:

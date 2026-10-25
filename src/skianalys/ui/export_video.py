@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from skianalys.core.pose.follow import FRAME_HEIGHTS, follow_path, follow_rect, typical_height
 from skianalys.core.video import ClipInfo, VideoDecoder
 from skianalys.ui.render import FrameRenderer, even_size, qimage_to_bgra
 
@@ -40,6 +41,7 @@ class ExportOptions:
     drawings: bool = True
     skeleton: bool = True
     caption: bool = True
+    follow: bool = False  # crop around the tracked skier, like the follow cam
 
 
 class ExportDialog(QDialog):
@@ -72,6 +74,12 @@ class ExportDialog(QDialog):
         self.caption = QCheckBox("Caption (athlete, time, turn, angles)")
         for box in (self.drawings, self.skeleton, self.caption):
             box.setChecked(True)
+        self.follow = QCheckBox("Follow the skier (zoomed in)")
+        self.follow.setToolTip(
+            "Crop the video around the tracked skier, like the follow cam. A distant skier "
+            "is enlarged a lot: choose a smaller size (e.g. 720p) to keep it sharp."
+        )
+        self.follow.setEnabled(has_pose)
         self.skeleton.setEnabled(has_pose)
         self.skeleton.setChecked(has_pose)
         self.path = QLineEdit(str(default_path))
@@ -88,6 +96,7 @@ class ExportDialog(QDialog):
         form.addRow("Show", self.drawings)
         form.addRow("", self.skeleton)
         form.addRow("", self.caption)
+        form.addRow("Camera", self.follow)
         form.addRow("File", path_row)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -115,6 +124,7 @@ class ExportDialog(QDialog):
             drawings=self.drawings.isChecked(),
             skeleton=self.skeleton.isChecked() and self.skeleton.isEnabled(),
             caption=self.caption.isChecked(),
+            follow=self.follow.isChecked() and self.follow.isEnabled(),
         )
 
 
@@ -132,6 +142,11 @@ def export_video(
     else:
         size = even_size(info.width, info.height)
     fps = Fraction(round((info.average_fps or 25) * 1000), 1000)
+    path = crop_height = None
+    if options.follow and renderer.pose is not None:
+        path = follow_path(renderer.pose, info.average_fps or 25)
+        height = typical_height(renderer.pose)
+        crop_height = height * FRAME_HEIGHTS if height else None
     total = options.end - options.start + 1
     out_path = options.path.with_suffix(".mp4")
     ok = False
@@ -145,7 +160,11 @@ def export_video(
             for done, index in enumerate(range(options.start, options.end + 1)):
                 if progress and not progress(done, total):
                     return False
-                image = qimage_to_bgra(renderer.render(index, decoder.frame(index), size))
+                source = None
+                if path is not None and crop_height:
+                    source = follow_rect(path[index], crop_height, (info.width, info.height))
+                rendered = renderer.render(index, decoder.frame(index), size, source)
+                image = qimage_to_bgra(rendered)
                 frame = av.VideoFrame.from_ndarray(image, format="bgra")
                 for _ in range(options.repeat):
                     container.mux(stream.encode(frame))

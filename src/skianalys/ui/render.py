@@ -46,7 +46,7 @@ class FrameRenderer:
         skeleton: bool = True,
         caption: bool = True,
     ) -> None:
-        self.info, self.data, self.metrics = info, data, metrics
+        self.info, self.data, self.metrics, self.pose = info, data, metrics, pose
         self.turns = turns or []
         self.caption = caption
         self.scene = QGraphicsScene()
@@ -58,8 +58,15 @@ class FrameRenderer:
         if self.skeleton:
             self.skeleton.set_pose(pose)
 
-    def render(self, index: int, frame: np.ndarray, size: tuple[int, int] | None = None) -> QImage:
-        """Frame ``index`` (its decoded image ``frame``, RGB or BGRA) with overlays."""
+    def render(
+        self,
+        index: int,
+        frame: np.ndarray,
+        size: tuple[int, int] | None = None,
+        source: tuple[float, float, float, float] | None = None,
+    ) -> QImage:
+        """Frame ``index`` (its decoded image ``frame``, RGB or BGRA) with overlays.
+        ``source`` (x, y, width, height in video pixels) renders just that part, zoomed."""
         width, height = size or (self.info.width, self.info.height)
         self.frame_item.set_image(frame)
         if self.drawings:
@@ -72,9 +79,8 @@ class FrameRenderer:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         target = QRectF(0, 0, width, height)
-        self.scene.render(
-            painter, target, self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio
-        )
+        area = QRectF(*source) if source else self.scene.sceneRect()
+        self.scene.render(painter, target, area, Qt.AspectRatioMode.KeepAspectRatio)
         if self.caption:
             self._caption(painter, index, height)
         painter.end()

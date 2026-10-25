@@ -27,6 +27,7 @@ from skianalys.core.pose.processing import Pose, process
 from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
 from skianalys.ui.annotations.items import DrawingSet
+from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
 from skianalys.ui.pose_view import PoseOverlay
@@ -149,9 +150,12 @@ class CompareWindow(QMainWindow):
         )
         self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
         self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
+        self.follow_cams = tuple(FollowCam(pane.view) for pane in self.panes)
         for i, playback in enumerate(self.playbacks):
             pose = _load_pose(self.paths[i], playback.info.average_fps)
             self.skeletons[i].set_pose(pose)
+            self.follow_cams[i].set_pose(pose, playback.info.average_fps)
+            self.panes[i].view.panned.connect(lambda: self.follow.setChecked(False))
             if i == 1:
                 self.overlay_skeleton.set_pose(pose)
         self.aligner = OverlayAligner(self.overlay)
@@ -237,9 +241,14 @@ class CompareWindow(QMainWindow):
         self.show_skeletons = QCheckBox("Skeletons")
         self.show_skeletons.setChecked(True)
         self.show_skeletons.toggled.connect(self._toggle_skeletons)
+        self.follow = QCheckBox("Follow skiers")
+        self.follow.setToolTip("Zoom in and keep each tracked skier centred (C)")
+        self.follow.setEnabled(any(cam.available for cam in self.follow_cams))
+        self.follow.toggled.connect(self._toggle_follow)
         bar.addSeparator()
         bar.addWidget(self.show_drawings)
         bar.addWidget(self.show_skeletons)
+        bar.addWidget(self.follow)
         for widget in bar.findChildren(QWidget):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -287,6 +296,7 @@ class CompareWindow(QMainWindow):
             ("B ten frames earlier", CTRL | Qt.Key.Key_Comma, lambda: pair.nudge_b(-10)),
             ("B ten frames later", CTRL | Qt.Key.Key_Period, lambda: pair.nudge_b(10)),
             ("Fit both to window", "Ctrl+0", self._fit),
+            ("Follow skiers", "C", lambda: self.follow.setChecked(not self.follow.isChecked())),
             ("Close", "Ctrl+W", self.close),
         ]:
             action = QAction(text, self)
@@ -339,11 +349,19 @@ class CompareWindow(QMainWindow):
         for drawing_set in (*self.drawings, self.overlay_drawings):
             drawing_set.set_visible(visible)
 
+    def _toggle_follow(self, on: bool) -> None:
+        for cam, playback in zip(self.follow_cams, self.playbacks, strict=True):
+            if on:
+                cam.start(max(playback.shown_index, 0))
+            else:
+                cam.stop()
+
     def _toggle_skeletons(self, visible: bool) -> None:
         for overlay in (*self.skeletons, self.overlay_skeleton):
             overlay.set_visible(visible)
 
     def _fit(self) -> None:
+        self.follow.setChecked(False)
         for pane in self.panes:
             pane.view.fit()
 
@@ -353,6 +371,7 @@ class CompareWindow(QMainWindow):
         self.panes[0].view.show_image(image)
         self.drawings[0].set_frame(index)
         self.skeletons[0].set_frame(index)
+        self.follow_cams[0].follow(index)
 
     def _on_frame_b(self, index: int, image) -> None:
         self._last_b = (index, image)
@@ -370,6 +389,7 @@ class CompareWindow(QMainWindow):
             self.panes[1].view.show_image(image)
             self.drawings[1].set_frame(index)
             self.skeletons[1].set_frame(index)
+            self.follow_cams[1].follow(index)
 
     def _on_scrub(self, index: int) -> None:
         self.pair.pause()

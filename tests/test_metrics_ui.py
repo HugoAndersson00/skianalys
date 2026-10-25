@@ -65,7 +65,10 @@ def test_readout_names_the_turn(qtbot, window):
     qtbot.waitUntil(
         lambda: window.playback.shown_index == (turn.start + turn.end) // 2, timeout=3000
     )
-    assert f"Turn 1 ({turn.side})" in window.angle_panel.readout.text()
+    # The graphs follow at most every 80 ms during playback: wait for them to catch up.
+    qtbot.waitUntil(
+        lambda: f"Turn 1 ({turn.side})" in window.angle_panel.readout.text(), timeout=1000
+    )
 
 
 def test_vertical_reference_changes_the_metrics(window):

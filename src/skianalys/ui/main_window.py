@@ -39,6 +39,7 @@ from skianalys.ui.compare_dialog import CompareDialog
 from skianalys.ui.compare_window import CompareWindow
 from skianalys.ui.document import ClipDocument
 from skianalys.ui.export_video import ExportDialog, run_with_progress
+from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
 from skianalys.ui.pose_job import PoseJob
@@ -120,6 +121,11 @@ class MainWindow(QMainWindow):
         self.pose_job: PoseJob | None = None
         self._picking: PickHandler | None = None
         self.pose_overlay = PoseOverlay(self.view.scene())
+        self.follow_cam = FollowCam(self.view)
+        self.view.panned.connect(lambda: self._stop_follow("you moved the view"))
+        self.view.zoomed.connect(  # keep the skier centred when zooming with the wheel
+            lambda: self.follow_cam.follow(self.playback.shown_index if self.playback else 0)
+        )
         self.angle_panel = AnglePanel()
         self.angle_panel.seek_requested.connect(self._seek_paused)
         self.angle_dock = QDockWidget("Angles", self)
@@ -280,7 +286,13 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.angle_dock.toggleViewAction())
         view_menu.addAction(self.turns_dock.toggleViewAction())
         view_menu.addSeparator()
-        self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self.view.fit)
+        self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self._fit_view)
+        self.follow_action = self._add_action(
+            view_menu, "Follow skier (zoomed in)", QKeySequence("C"), lambda: None
+        )
+        self.follow_action.setCheckable(True)
+        self.follow_action.setEnabled(False)
+        self.follow_action.toggled.connect(self._set_follow)
         self._add_action(
             view_menu, "Zoom in", QKeySequence.StandardKey.ZoomIn, lambda: self.view.zoom_by(1.5)
         )
@@ -438,6 +450,11 @@ class MainWindow(QMainWindow):
         self.pose_overlay.set_frame(index)
         self.angle_panel.set_frame(index)
         self.view.show_image(image)
+        if self.follow_cam.on:
+            if self.view.zoom <= 1.0:  # fitted again (e.g. double-click): nothing to follow
+                self._stop_follow()
+            else:
+                self.follow_cam.follow(index)
         info = self.playback.info
         self.position_label.setText(
             f"{format_time(info.time_of(index), 2)}   frame {index + 1} / {info.frame_count}"
@@ -736,6 +753,10 @@ class MainWindow(QMainWindow):
         info = self.playback.info if self.playback else None
         self.pose = process(track, info.average_fps or 25) if track is not None and info else None
         self.pose_overlay.set_pose(self.pose)
+        self.follow_cam.set_pose(self.pose, info.average_fps if info else 25)
+        if not self.follow_cam.available:
+            self.follow_action.setChecked(False)
+        self.follow_action.setEnabled(self.follow_cam.available)
         self._times = (
             np.array([info.time_of(i) for i in range(info.frame_count)]) if info else np.zeros(0)
         )
@@ -940,6 +961,31 @@ class MainWindow(QMainWindow):
             "models (Apache-2.0), with pre-processing adapted from rtmlib (Apache-2.0).</p>"
             "<p>Angles are 2D estimates from video: compare runs filmed from the same spot.</p>",
         )
+
+    # --- follow cam -----------------------------------------------------------------------
+
+    def _set_follow(self, on: bool) -> None:
+        if not on:
+            self.follow_cam.stop()
+            return
+        frame = self.playback.shown_index if self.playback else 0
+        if self.follow_cam.start(frame):
+            self.statusBar().showMessage(
+                "Following the skier: the wheel zooms; C, dragging or Ctrl+0 stops it", 6000
+            )
+        else:
+            self.follow_action.setChecked(False)
+            self.statusBar().showMessage("Track the skier first (T)", 5000)
+
+    def _stop_follow(self, reason: str = "") -> None:
+        if self.follow_action.isChecked():
+            self.follow_action.setChecked(False)
+            if reason:
+                self.statusBar().showMessage(f"Follow cam off: {reason}", 4000)
+
+    def _fit_view(self) -> None:
+        self._stop_follow()
+        self.view.fit()
 
     def delete_tracking(self) -> None:
         if not (self.document and self.pose is not None):
