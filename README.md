@@ -56,6 +56,7 @@ source code).
 | Drag (zoomed) | Pan |
 | Ctrl+0 or double-click | Fit to window |
 | C | Follow cam: zoom in and keep the tracked skier centred (see Body tracking) |
+| R | Ski path on / off (see Ski path) |
 
 Click or drag on the timeline to scrub.
 
@@ -145,6 +146,25 @@ bar. The first time, the pose models (about 70 MB) are downloaded once.
   has **Follow skiers** for both runs, and video export can follow the skier too.
 - The compare window shows both runs' skeletons when both clips are tracked.
 
+## Ski path
+
+On a tracked clip, **Analysis → Show ski path** (R) draws the line the skis take on the
+snow (yellow, the midpoint of the boots).
+
+- The camera motion (pan, tilt and zoom) is measured from the background, with the skier
+  masked out, as a homography per frame, so the line stays fixed relative to the gates
+  while the camera follows the skier. It is measured right after tracking (about 40 ms
+  per frame); clips tracked with an older version measure it once when the ski path is
+  first turned on.
+- **Analysis → Ski path style**: **Trail** (the last 2 s, fading) or **Whole run** (the
+  part already skied solid, the rest faint). The choice is remembered.
+- Video export has a **Ski path** option, snapshots include it when it is on, and the
+  compare window has **Ski paths** for both runs.
+- Limits: the line breaks where the feet weren't found or a frame was too blurred to
+  measure the camera. A camera that moves through space (rather than turning) causes
+  parallax, so the line drifts slowly over long distances: compare lines within one
+  section.
+
 ## Technique metrics and turns
 
 Once a clip is tracked:
@@ -174,7 +194,7 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 
 - **File → Export video...** (Ctrl+E) writes an MP4 (H.264) with the skeleton and a
   caption (athlete, date, time, current turn, inclination and
-  angulation) burned in. Choose the part (loop region, first to last marker, or the
+  angulation) burned in, and optionally the ski path. Choose the part (loop region, first to last marker, or the
   whole clip), the speed (normal, half or quarter: slow motion that plays smoothly
   anywhere) and the size. About 45 ms per frame, so a 30 s clip takes about a minute.
 - **File → Save snapshot...** (Ctrl+Shift+S) saves the frame on screen with its overlays
@@ -184,5 +204,5 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 ## Saved data
 
 Markers, run details and vertical references are saved automatically next to the video as
-`<video name>.skianalys.json`; tracking results as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
+`<video name>.skianalys.json`; tracking results and camera motion as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
 files with the videos when moving or backing them up.

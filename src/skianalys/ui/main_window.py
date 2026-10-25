@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QLocale, QPoint, QSettings, Qt
-from PySide6.QtGui import QAction, QKeySequence, QUndoGroup
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -29,9 +29,12 @@ from skianalys.core.analysis.metrics import Metrics, graph_series
 from skianalys.core.analysis.runs import analyse
 from skianalys.core.analysis.turns import TurnStats, averages
 from skianalys.core.csvexport import write_csv
+from skianalys.core.pose.follow import typical_height
 from skianalys.core.pose.processing import Pose, process
+from skianalys.core.pose.ski_path import ski_path
 from skianalys.core.pose.track import PoseTrack, load_track, pose_path
 from skianalys.core.timing import split_table
+from skianalys.core.video.motion import MIN_QUALITY
 from skianalys.ui.angle_panel import AnglePanel
 from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
@@ -42,8 +45,8 @@ from skianalys.ui.export_video import ExportDialog, run_with_progress
 from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
-from skianalys.ui.pose_job import PoseJob
-from skianalys.ui.pose_view import PickHandler, PoseOverlay
+from skianalys.ui.pose_job import CameraJob, PoseJob
+from skianalys.ui.pose_view import PickHandler, PoseOverlay, SkiPathOverlay
 from skianalys.ui.render import FrameRenderer
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
@@ -123,6 +126,9 @@ class MainWindow(QMainWindow):
         self._picking: PickHandler | None = None
         self.pose_overlay = PoseOverlay(self.view.scene())
         self.follow_cam = FollowCam(self.view)
+        self.track: PoseTrack | None = None  # the saved tracking (with camera motion)
+        self.ski_overlay = SkiPathOverlay(self.view.scene())
+        self.ski_overlay.set_mode(str(self.settings.value("ski_path/mode", "trail")))
         self.view.panned.connect(lambda: self._stop_follow("you moved the view"))
         self.view.zoomed.connect(  # keep the skier centred when zooming with the wheel
             lambda: self.follow_cam.follow(self.playback.shown_index if self.playback else 0)
@@ -272,6 +278,22 @@ class MainWindow(QMainWindow):
         self.skeleton_action.setCheckable(True)
         self.skeleton_action.setChecked(True)
         self.skeleton_action.toggled.connect(self.pose_overlay.set_visible)
+        self.ski_action = self._add_action(
+            analysis_menu, "Show ski path", QKeySequence("R"), lambda: None
+        )
+        self.ski_action.setCheckable(True)
+        self.ski_action.setEnabled(False)
+        self.ski_action.toggled.connect(self._toggle_ski_path)
+        style_menu = analysis_menu.addMenu("Ski path style")
+        style_group = QActionGroup(self)
+        self.ski_mode_actions = {}
+        for mode, text in (("trail", "Trail (last 2 seconds)"), ("whole", "Whole run")):
+            action = style_menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(self.ski_overlay.mode == mode)
+            action.triggered.connect(lambda _=False, m=mode: self._set_ski_mode(m))
+            style_group.addAction(action)
+            self.ski_mode_actions[mode] = action
         self.delete_pose_action = self._add_action(
             analysis_menu, "Delete tracking...", QKeySequence(), self.delete_tracking
         )
@@ -451,6 +473,7 @@ class MainWindow(QMainWindow):
             self.layer.set_frame(index)
         self.timing_panel.show_frame(index)
         self.pose_overlay.set_frame(index)
+        self.ski_overlay.set_frame(index)
         self.angle_panel.set_frame(index)
         self.view.show_image(image)
         if self.follow_cam.on:
@@ -739,6 +762,8 @@ class MainWindow(QMainWindow):
         info = self.playback.info if self.playback else None
         self.pose = process(track, info.average_fps or 25) if track is not None and info else None
         self.pose_overlay.set_pose(self.pose)
+        self.track = track if self.pose is not None else None
+        self._update_ski_path()
         self.follow_cam.set_pose(self.pose, info.average_fps if info else 25)
         if not self.follow_cam.available:
             self.follow_action.setChecked(False)
@@ -837,7 +862,10 @@ class MainWindow(QMainWindow):
 
     # --- export -------------------------------------------------------------------------
 
-    def _renderer(self, drawings=True, skeleton=True, caption=True) -> FrameRenderer:
+    def _renderer(self, drawings=True, skeleton=True, caption=True, ski=None) -> FrameRenderer:
+        """``ski``: draw the ski path (default: as on screen)."""
+        if ski is None:
+            ski = self.ski_action.isChecked()
         return FrameRenderer(
             self.playback.info,
             self.document.data,
@@ -847,6 +875,8 @@ class MainWindow(QMainWindow):
             drawings=drawings,
             skeleton=skeleton and self.skeleton_action.isChecked(),
             caption=caption,
+            ski_path=self.ski_overlay.path if ski else None,
+            ski_mode=self.ski_overlay.mode,
         )
 
     def snapshot(self):
@@ -913,6 +943,8 @@ class MainWindow(QMainWindow):
             self.export_ranges(),
             self.pose is not None,
             self,
+            has_ski_path=self.ski_overlay.path is not None,
+            ski_path_on=self.ski_action.isChecked(),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -923,7 +955,7 @@ class MainWindow(QMainWindow):
             )
             return
         # Drawings are temporary (for the frame on screen), so not part of a video.
-        renderer = self._renderer(False, options.skeleton, options.caption)
+        renderer = self._renderer(False, options.skeleton, options.caption, options.ski_path)
         try:
             finished = run_with_progress(self, video, renderer, options)
         except Exception as exc:
@@ -983,6 +1015,53 @@ class MainWindow(QMainWindow):
     def _fit_view(self) -> None:
         self._stop_follow()
         self.view.fit()
+
+    # --- ski path ---------------------------------------------------------------------
+
+    def _update_ski_path(self) -> None:
+        """Rebuild the ski path from the tracking (if its camera motion is measured)."""
+        track, pose = self.track, self.pose
+        path = None
+        if pose is not None and track is not None and track.camera is not None:
+            fps = self.playback.info.average_fps or 25
+            path = ski_path(pose, track.camera, track.camera_quality >= MIN_QUALITY, fps)
+        self.ski_overlay.set_path(path, typical_height(pose) if pose is not None else None)
+        self.ski_action.setEnabled(pose is not None)
+        if pose is None:
+            self.ski_action.setChecked(False)
+
+    def _toggle_ski_path(self, on: bool) -> None:
+        self.ski_overlay.set_visible(on)
+        if not on or self.track is None or self.track.camera is not None:
+            return
+        # Tracked before the ski path existed: measure the camera motion once.
+        if self.pose_job is not None:
+            self.statusBar().showMessage("Wait for the running job to finish", 5000)
+            self.ski_action.setChecked(False)
+            return
+        job = CameraJob(self.document.video_path, self.track, self)
+        job.progress.connect(self._on_pose_progress)
+        job.succeeded.connect(self._on_camera_done)
+        job.failed.connect(self._on_pose_failed)
+        job.finished.connect(job.deleteLater)
+        self.pose_job = job
+        self._show_progress(True)
+        self._on_pose_progress("Measuring camera motion", 0, 0)
+        job.start()
+
+    def _on_camera_done(self, track: PoseTrack) -> None:
+        video = self.pose_job.video if self.pose_job else None
+        self.pose_job = None
+        self._show_progress(False)
+        if self.document and self.document.video_path == video:
+            self.track = track
+            self._update_ski_path()
+            self.ski_overlay.set_frame(self.playback.shown_index)
+        self.statusBar().showMessage("Camera motion measured: the ski path is ready", 6000)
+
+    def _set_ski_mode(self, mode: str) -> None:
+        self.ski_overlay.set_mode(mode)
+        self.settings.setValue("ski_path/mode", mode)
 
     def delete_tracking(self) -> None:
         if not (self.document and self.pose is not None):

@@ -42,6 +42,7 @@ class ExportOptions:
     skeleton: bool = True
     caption: bool = True
     follow: bool = False  # crop around the tracked skier, like the follow cam
+    ski_path: bool = False
 
 
 class ExportDialog(QDialog):
@@ -54,6 +55,8 @@ class ExportDialog(QDialog):
         ranges: list[tuple[str, int, int]],
         has_pose: bool,
         parent: QWidget | None = None,
+        has_ski_path: bool = False,
+        ski_path_on: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Export video")
@@ -79,6 +82,10 @@ class ExportDialog(QDialog):
             "is enlarged a lot: choose a smaller size (e.g. 720p) to keep it sharp."
         )
         self.follow.setEnabled(has_pose)
+        self.ski_path = QCheckBox("Ski path")
+        self.ski_path.setToolTip("The line the skis draw on the snow (as shown in the app)")
+        self.ski_path.setEnabled(has_ski_path)
+        self.ski_path.setChecked(has_ski_path and ski_path_on)
         self.skeleton.setEnabled(has_pose)
         self.skeleton.setChecked(has_pose)
         self.path = QLineEdit(str(default_path))
@@ -93,6 +100,7 @@ class ExportDialog(QDialog):
         form.addRow("Speed", self.speed_box)
         form.addRow("Size", self.size_box)
         form.addRow("Show", self.skeleton)
+        form.addRow("", self.ski_path)
         form.addRow("", self.caption)
         form.addRow("Camera", self.follow)
         form.addRow("File", path_row)
@@ -122,6 +130,7 @@ class ExportDialog(QDialog):
             skeleton=self.skeleton.isChecked() and self.skeleton.isEnabled(),
             caption=self.caption.isChecked(),
             follow=self.follow.isChecked() and self.follow.isEnabled(),
+            ski_path=self.ski_path.isChecked() and self.ski_path.isEnabled(),
         )
 
 

@@ -142,6 +142,31 @@ def smooth(kps: np.ndarray, scores: np.ndarray, sigma: float) -> np.ndarray:
     return out
 
 
+def smooth_points(
+    points: np.ndarray, sigma: float, weights: np.ndarray | None = None
+) -> np.ndarray:
+    """(T, 2) positions smoothed over time by a Gaussian of ``sigma`` frames, weighted per
+    frame (0 = ignore that frame). Frames with no weight nearby stay NaN."""
+    points = np.asarray(points, np.float64)
+    weights = np.ones(len(points)) if weights is None else np.asarray(weights, np.float64)
+    weights = np.where(np.isnan(points).any(axis=1), 0.0, weights)
+    if sigma <= 0.5:
+        return np.where(weights[:, None] > 0, points, np.nan)
+    radius = max(1, int(3 * sigma))
+    kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
+    # The ends are padded with the first and last points, so a moving point isn't pulled
+    # inward there.
+    weights = np.pad(weights, radius, mode="edge")
+    padded = np.pad(np.nan_to_num(points), ((radius, radius), (0, 0)), mode="edge")
+    total = np.convolve(weights, kernel, mode="valid")
+    out = np.empty_like(points)
+    for c in range(2):
+        summed = np.convolve(padded[:, c] * weights, kernel, mode="valid")
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[:, c] = np.where(total > 1e-9, summed / total, np.nan)
+    return out
+
+
 # --- angles ------------------------------------------------------------------------------
 
 

@@ -10,11 +10,12 @@ from PySide6.QtWidgets import QGraphicsScene
 from skianalys.core.analysis.metrics import Metrics
 from skianalys.core.analysis.turns import Turn
 from skianalys.core.clipdata import ClipData
+from skianalys.core.pose.follow import typical_height
 from skianalys.core.pose.processing import Pose
 from skianalys.core.video import ClipInfo
 from skianalys.ui.annotations.items import DrawingSet
 from skianalys.ui.player_widget import FrameItem
-from skianalys.ui.pose_view import PoseOverlay
+from skianalys.ui.pose_view import PoseOverlay, SkiPathOverlay
 from skianalys.ui.timeline import format_time
 
 
@@ -45,6 +46,8 @@ class FrameRenderer:
         drawings: bool = True,
         skeleton: bool = True,
         caption: bool = True,
+        ski_path=None,  # a core.pose.ski_path.SkiPath to draw, or None
+        ski_mode: str = "trail",
     ) -> None:
         self.info, self.data, self.metrics, self.pose = info, data, metrics, pose
         self.turns = turns or []
@@ -57,6 +60,12 @@ class FrameRenderer:
         self.skeleton = PoseOverlay(self.scene) if skeleton and pose is not None else None
         if self.skeleton:
             self.skeleton.set_pose(pose)
+        self.ski = None
+        if ski_path is not None:
+            self.ski = SkiPathOverlay(self.scene)
+            self.ski.set_path(ski_path, typical_height(pose) if pose is not None else None)
+            self.ski.set_mode(ski_mode)
+            self.ski.set_visible(True)
 
     def render(
         self,
@@ -73,6 +82,8 @@ class FrameRenderer:
             self.drawings.set_frame(index)
         if self.skeleton:
             self.skeleton.set_frame(index)
+        if self.ski:
+            self.ski.set_frame(index)
         out = QImage(width, height, QImage.Format.Format_RGB32)
         out.fill(Qt.GlobalColor.black)
         painter = QPainter(out)

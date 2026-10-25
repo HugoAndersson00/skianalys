@@ -31,6 +31,8 @@ class PoseTrack:
     source: np.ndarray  # (T,) uint8: NONE, DETECTED or FOLLOWED
     meta: dict = field(default_factory=dict)
     times: np.ndarray | None = None  # (T,) seconds per frame, so analysis needn't open the video
+    camera: np.ndarray | None = None  # (T, 3, 3) camera homographies, see core.video.motion
+    camera_quality: np.ndarray | None = None  # (T,) match quality of those offsets
 
     @classmethod
     def empty(cls, frames: int) -> PoseTrack:
@@ -64,7 +66,15 @@ def save_track(video: str | Path, track: PoseTrack) -> None:
         boxes=track.boxes,
         source=track.source,
         meta=np.array([repr({**track.meta, "version": FORMAT_VERSION})]),
-        **({"times": track.times} if track.times is not None else {}),
+        **{
+            name: value
+            for name, value in (
+                ("times", track.times),
+                ("camera", track.camera),
+                ("camera_quality", track.camera_quality),
+            )
+            if value is not None
+        },
     )
     tmp.replace(path)
 
@@ -79,9 +89,12 @@ def load_track(video: str | Path) -> PoseTrack | None:
         meta = ast.literal_eval(str(data["meta"][0]))
         if meta.get("version", 0) > FORMAT_VERSION:
             raise ValueError("Tracking file is from a newer version of the app")
-        times = data["times"] if "times" in data.files else None
+        optional = {
+            name: data[name] if name in data.files else None
+            for name in ("times", "camera", "camera_quality")
+        }
         return PoseTrack(
-            data["keypoints"], data["scores"], data["boxes"], data["source"], meta, times
+            data["keypoints"], data["scores"], data["boxes"], data["source"], meta, **optional
         )
 
 

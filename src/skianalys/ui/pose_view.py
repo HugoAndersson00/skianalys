@@ -165,3 +165,127 @@ class PickHandler:
 
     def double_click(self, pos, button, modifiers, global_pos) -> bool:
         return True
+
+
+SKI_PATH_COLOR = QColor("#ffd60a")
+SKI_PATH_WIDTH = 3.0
+
+
+class SkiPathItem(QGraphicsItem):
+    """The ski path on one frame: a yellow line with a dark edge, in screen pixels (finer
+    when the skier is small on screen). Opacity can vary along it (trail, future part)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.points = np.zeros((0, 2))
+        self.opacity_along = np.zeros(0)
+        self.valid = np.zeros(0, bool)
+        self.body_height = 0.0  # the skier's height in video pixels, for the line width
+        self.setZValue(7)  # under the skeleton (8) and drawings (10)
+
+    def boundingRect(self) -> QRectF:
+        return EVERYWHERE
+
+    def set_path(self, points, opacity, valid, body_height: float) -> None:
+        self.points, self.opacity_along, self.valid = points, opacity, valid
+        self.body_height = body_height
+        self.update()
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        if len(self.points) < 2:
+            return
+        t = painter.worldTransform()
+        on_screen = self.body_height * t.m11()
+        scale = min(max(on_screen / FULL_SIZE_HEIGHT, MIN_SCALE), 1.0) if on_screen else 1.0
+        x, y = self.points[:, 0], self.points[:, 1]
+        w = t.m13() * x + t.m23() * y + t.m33()
+        sx = (t.m11() * x + t.m21() * y + t.dx()) / w
+        sy = (t.m12() * x + t.m22() * y + t.dy()) / w
+        # Only on the picture: not over the black bars beside it (the path often runs
+        # out of the frame). In overlay mode the parent is the other run's frame.
+        parent = self.parentItem()
+        area = parent.boundingRect() if parent else self.scene().sceneRect()
+        device = painter.device()
+        clip = QRectF(0, 0, device.width(), device.height())
+        if not area.isEmpty():
+            clip = clip.intersected(t.mapRect(area))
+        # The whole run has ~2000 points, mostly off-screen while the camera pans: skip
+        # segments entirely to one side of the picture, and join the rest into polylines
+        # of one opacity each (drawing every point, or every segment on its own, would
+        # slow playback down).
+        m = (SKI_PATH_WIDTH + 2.5) * scale
+        left, right, top, bottom = (
+            clip.left() - m,
+            clip.right() + m,
+            clip.top() - m,
+            clip.bottom() + m,
+        )
+        a, b = slice(None, -1), slice(1, None)
+        outside = (
+            ((sx[a] < left) & (sx[b] < left))
+            | ((sx[a] > right) & (sx[b] > right))
+            | ((sy[a] < top) & (sy[b] < top))
+            | ((sy[a] > bottom) & (sy[b] > bottom))
+        )
+        keep = self.valid[a] & self.valid[b] & ~outside  # gaps: skis or camera unknown
+        alpha = np.round(self.opacity_along[b] * 24) / 24
+        joins = keep[:-1] & keep[1:] & (alpha[:-1] == alpha[1:])
+        starts = np.flatnonzero(keep & ~np.concatenate([[False], joins]))
+        ends = np.flatnonzero(keep & ~np.concatenate([joins, [False]]))
+        xs, ys = sx.tolist(), sy.tolist()
+        runs = [
+            (alpha[s], [QPointF(xs[i], ys[i]) for i in range(s, e + 2)])
+            for s, e in zip(starts, ends, strict=True)
+        ]
+        painter.save()
+        painter.resetTransform()
+        painter.setClipRect(clip)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for color, width in ((OUTLINE, SKI_PATH_WIDTH + 2.5), (SKI_PATH_COLOR, SKI_PATH_WIDTH)):
+            pen = QPen(color, width * scale, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            for opacity, line in runs:
+                c = QColor(color)
+                c.setAlphaF(color.alphaF() * float(opacity))
+                pen.setColor(c)
+                painter.setPen(pen)
+                painter.drawPolyline(line)
+        painter.restore()
+
+
+class SkiPathOverlay:
+    """Shows a clip's ski path frame by frame, as a trail or the whole run."""
+
+    def __init__(self, scene: QGraphicsScene, parent: QGraphicsItem | None = None) -> None:
+        self.item = SkiPathItem()
+        if parent is not None:
+            self.item.setParentItem(parent)
+        else:
+            scene.addItem(self.item)
+        self.path = None
+        self.body_height = 0.0
+        self.mode = "trail"
+        self.visible = False
+        self.frame = 0
+
+    def set_path(self, path, body_height: float | None = None) -> None:
+        self.path = path
+        self.body_height = body_height or 0.0
+        self.set_frame(self.frame)
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.set_frame(self.frame)
+
+    def set_visible(self, visible: bool) -> None:
+        self.visible = visible
+        self.set_frame(self.frame)
+
+    def set_frame(self, index: int) -> None:
+        self.frame = index
+        if self.path is None or not self.visible:
+            self.item.setVisible(False)
+            return
+        points, opacity, valid = self.path.visible(index, self.mode)
+        self.item.set_path(points, opacity, valid, self.body_height)
+        self.item.setVisible(True)

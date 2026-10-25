@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from skianalys.core.pose.processing import RELIABLE_SCORE, Pose
+from skianalys.core.pose.processing import RELIABLE_SCORE, Pose, smooth_points
 from skianalys.core.pose.skeleton import BODY_CORE, NOSE
 
 SMOOTH_SECONDS = 0.12  # Gaussian sigma: the camera glides instead of shaking
@@ -29,15 +29,7 @@ def follow_path(
     frames = np.arange(len(kps))
     for c in range(2):  # bridge frames without the skier
         centre[:, c] = np.interp(frames, frames[found], centre[found, c])
-    sigma = smooth_seconds * fps
-    if sigma > 0.5:
-        radius = int(3 * sigma)
-        kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
-        kernel /= kernel.sum()
-        padded = np.pad(centre, ((radius, radius), (0, 0)), mode="edge")
-        centre = np.stack(
-            [np.convolve(padded[:, c], kernel, mode="valid") for c in range(2)], axis=1
-        )
+    centre = smooth_points(centre, smooth_seconds * fps)
     return centre
 
 

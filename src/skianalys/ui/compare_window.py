@@ -23,13 +23,16 @@ from PySide6.QtWidgets import (
 
 from skianalys.core.clipdata import ClipData, load_clip_data
 from skianalys.core.markers import Marker
+from skianalys.core.pose.follow import typical_height
 from skianalys.core.pose.processing import Pose, process
+from skianalys.core.pose.ski_path import ski_path
 from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
+from skianalys.core.video.motion import MIN_QUALITY
 from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
-from skianalys.ui.pose_view import PoseOverlay
+from skianalys.ui.pose_view import PoseOverlay, SkiPathOverlay
 from skianalys.ui.sync import SyncedPair
 from skianalys.ui.timeline import Timeline, format_time
 
@@ -41,13 +44,21 @@ CACHE_BYTES = 256 * 2**20  # per clip: two clips are open at once
 ALIGN_WHEEL_STEP = 1.02  # overlay scale per wheel notch
 
 
-def _load_pose(path: Path, fps: float) -> Pose | None:
+def _load_pose(path: Path, fps: float) -> tuple[Pose | None, object]:
+    """The run's processed pose and ski path (None where it isn't tracked, or tracked
+    before camera motion was measured)."""
     try:
         track = load_track(path)
     except Exception:
         log.exception("Could not read tracking for %s", path)
-        return None
-    return process(track, fps or 25) if track is not None else None
+        return None, None
+    if track is None:
+        return None, None
+    pose = process(track, fps or 25)
+    path_on_snow = None
+    if track.camera is not None:
+        path_on_snow = ski_path(pose, track.camera, track.camera_quality >= MIN_QUALITY, fps or 25)
+    return pose, path_on_snow
 
 
 def _load(path: Path) -> ClipData:
@@ -143,8 +154,14 @@ class CompareWindow(QMainWindow):
         self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
         self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
         self.follow_cams = tuple(FollowCam(pane.view) for pane in self.panes)
+        self.ski_paths = tuple(SkiPathOverlay(pane.view.scene()) for pane in self.panes)
+        self.overlay_ski_path = SkiPathOverlay(view_a.scene(), parent=self.overlay)
         for i, playback in enumerate(self.playbacks):
-            pose = _load_pose(self.paths[i], playback.info.average_fps)
+            pose, path_on_snow = _load_pose(self.paths[i], playback.info.average_fps)
+            height = typical_height(pose) if pose is not None else None
+            self.ski_paths[i].set_path(path_on_snow, height)
+            if i == 1:
+                self.overlay_ski_path.set_path(path_on_snow, height)
             self.skeletons[i].set_pose(pose)
             self.follow_cams[i].set_pose(pose, playback.info.average_fps)
             self.panes[i].view.panned.connect(lambda: self.follow.setChecked(False))
@@ -237,6 +254,14 @@ class CompareWindow(QMainWindow):
         bar.addSeparator()
         bar.addWidget(self.show_skeletons)
         bar.addWidget(self.follow)
+        self.show_ski_paths = QCheckBox("Ski paths")
+        self.show_ski_paths.setToolTip(
+            "The line each run's skis draw on the snow (runs tracked with camera motion)"
+        )
+        self.show_ski_paths.setEnabled(any(p.path is not None for p in self.ski_paths))
+        self.show_ski_paths.toggled.connect(self._toggle_ski_paths)
+        self.show_ski_paths.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        bar.addWidget(self.show_ski_paths)
         for widget in bar.findChildren(QWidget):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -340,6 +365,10 @@ class CompareWindow(QMainWindow):
             else:
                 cam.stop()
 
+    def _toggle_ski_paths(self, visible: bool) -> None:
+        for overlay in (*self.ski_paths, self.overlay_ski_path):
+            overlay.set_visible(visible)
+
     def _toggle_skeletons(self, visible: bool) -> None:
         for overlay in (*self.skeletons, self.overlay_skeleton):
             overlay.set_visible(visible)
@@ -355,6 +384,7 @@ class CompareWindow(QMainWindow):
         self.panes[0].view.show_image(image)
         self.skeletons[0].set_frame(index)
         self.follow_cams[0].follow(index)
+        self.ski_paths[0].set_frame(index)
 
     def _on_frame_b(self, index: int, image) -> None:
         self._last_b = (index, image)
@@ -367,10 +397,12 @@ class CompareWindow(QMainWindow):
                 self._overlay_placed = True
             self.overlay.set_image(image)
             self.overlay_skeleton.set_frame(index)
+            self.overlay_ski_path.set_frame(index)
         else:
             self.panes[1].view.show_image(image)
             self.skeletons[1].set_frame(index)
             self.follow_cams[1].follow(index)
+            self.ski_paths[1].set_frame(index)
 
     def _on_scrub(self, index: int) -> None:
         self.pair.pause()

@@ -14,6 +14,7 @@ SECTIONS = [
     ("side", "Side by side"),
     ("tracking", "Body tracking"),
     ("follow", "Follow cam"),
+    ("skipath", "Ski path"),
     ("metrics", "Technique metrics and turns"),
     ("share", "Sharing: export and snapshots"),
     ("keys", "All keyboard shortcuts"),
@@ -58,7 +59,10 @@ KEYS = [
         ("Ctrl+R", "Compare runs"),
         ("Ctrl+Shift+R", "Side by side with another run"),
     ]),
-    ("Analysis", [("T", "Track the skier (then click them)")]),
+    ("Analysis", [
+        ("T", "Track the skier (then click them)"),
+        ("R", "Ski path on / off"),
+    ]),
     ("Compare window", [
         (", / .", "Show run B one frame earlier / later (Ctrl: 10 frames)"),
         ("Home", "Back to the sync point"),
@@ -157,6 +161,20 @@ about half of it and keeps them centred while playing or stepping, on a smoothed
 mouse wheel still zooms. Dragging the view, <b>C</b> again or <b>Ctrl+0</b> stops it. The
 compare window has <b>Follow skiers</b>, and video export can follow the skier too.</p>
 
+<h2 id="skipath">Ski path</h2>
+<p>On a tracked clip, press <b>R</b> (Analysis → Show ski path) to see the line the skis take
+on the snow, in <span style="color:#d4a800"><b>yellow</b></span>. The app measures how the
+camera pans, tilts and zooms and draws the line on the snow, not on the screen, so it stays
+put relative to the gates while the camera follows the skier. Analysis → Ski path style
+switches between a <b>Trail</b> (the last 2 seconds, fading) and the <b>Whole run</b> (the
+part already skied solid, the rest faint). It is in video export and snapshots too, and the
+compare window has <b>Ski paths</b> for both runs.</p>
+<p>Clips tracked with an older version measure the camera motion first, once (about a minute
+for a typical clip; the progress is in the status bar). The line is the midpoint of the boots, so it
+breaks where the feet weren't found or a frame was too blurred to measure the camera. When
+the camera itself moves through space (not just turning on a tripod or in the hand), the
+line drifts slowly: use it to compare lines within one section, not over a whole course.</p>
+
 <h2 id="metrics">Technique metrics and turns</h2>
 <ul>
 <li><b>Inclination</b>: the line from the feet to the centre of mass against vertical: how far
@@ -180,10 +198,11 @@ turn to go there. <b>Analysis → Export</b> saves the metrics per frame or per 
 <li><b>File → Export video...</b> (Ctrl+E): an MP4 with the skeleton and a caption (athlete,
 date, time, turn, inclination, angulation). Choose the part (loop region, first to last
 marker, or whole clip), the speed (normal, half, quarter: slow motion that plays smoothly
-everywhere), the size, and whether the camera should follow the skier.</li>
+everywhere), the size, whether the camera should follow the skier and whether to show
+the ski path.</li>
 <li><b>Snapshots</b>: <b>Ctrl+Shift+C</b> copies the frame on screen, with your drawings, the
-skeleton and the caption, to paste into a chat or a document; <b>Ctrl+Shift+S</b> saves it
-as PNG or JPEG.</li>
+skeleton, the ski path and the caption, to paste into a chat or a document;
+<b>Ctrl+Shift+S</b> saves it as PNG or JPEG.</li>
 </ul>
 
 <h2 id="keys">All keyboard shortcuts</h2>
