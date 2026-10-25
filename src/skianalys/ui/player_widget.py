@@ -37,6 +37,11 @@ class FrameItem(QGraphicsItem):
         self._image = to_qimage(array)
         self.update()
 
+    @property
+    def array(self) -> np.ndarray | None:
+        """The image currently shown (as decoded), e.g. for snapshots."""
+        return self._array
+
     def is_empty(self) -> bool:
         return self._image.isNull()
 

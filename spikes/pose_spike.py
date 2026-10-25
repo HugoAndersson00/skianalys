@@ -1,6 +1,8 @@
 """Pose-estimation spike: can RTMPose find a skier's joints in our footage, and how fast?
 
-Throwaway research code (not part of the app). For one clip it writes, into --out:
+Throwaway research code (not part of the app). Needs extra packages:
+  pip install --no-deps rtmlib && pip install opencv-python-headless tqdm
+For one clip it writes, into --out:
   <name>.mp4         video with skeleton and box, joints coloured by confidence
   <name>_sheet.png   close-up crops of evenly spaced frames, for quick inspection
   <name>.npz         keypoints (T, 17, 2), scores (T, 17), boxes, source per frame

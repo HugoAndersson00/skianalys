@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -44,9 +45,17 @@ def model_dir() -> Path:
     return Path(base) / "Skianalys" / "models"
 
 
+def bundled_dir() -> Path | None:
+    """Models shipped inside the packaged app (PyInstaller unpacks data to _MEIPASS)."""
+    base = getattr(sys, "_MEIPASS", None)
+    return Path(base) / "models" if base else None
+
+
 def _candidates(spec: ModelSpec) -> list[Path]:
     rtmlib_cache = Path.home() / ".cache" / "rtmlib" / "hub" / "checkpoints"
-    return [model_dir() / spec.filename, rtmlib_cache / spec.filename]
+    bundled = bundled_dir()
+    found = [bundled / spec.filename] if bundled else []
+    return [*found, model_dir() / spec.filename, rtmlib_cache / spec.filename]
 
 
 def find_model(spec: ModelSpec) -> Path | None:

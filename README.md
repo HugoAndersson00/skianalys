@@ -18,13 +18,21 @@ You can also open a video directly: `.\.venv\Scripts\python -m skianalys "C:\pat
 ## Build a Windows .exe
 
 ```powershell
-.\build.ps1             # -> dist\Skianalys\Skianalys.exe  (folder build, starts fast)
-.\build.ps1 -OneFile    # -> dist\Skianalys.exe            (single file, slower start)
+.\build.ps1         # -> dist\Skianalys\Skianalys.exe (about 290 MB, pose models included)
+.\build.ps1 -Zip    # ... and dist\Skianalys-<version>.zip (about 150 MB) to share
 ```
 
-For the folder build, copy or zip the whole `dist\Skianalys` folder; the .exe needs the
-`_internal` folder next to it. If PowerShell blocks the script, run
+The build downloads the pose models once if needed, bundles them (tracking then works
+offline from the first run), and finishes by running the built app's self-test
+(`Skianalys.exe --self-test report.txt`); it fails if the models can't run. To install
+on another PC, unzip anywhere and run `Skianalys.exe`; the .exe needs the `_internal`
+folder next to it. Nothing else is required. If PowerShell blocks the script, run
 `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
+
+Licences: the app bundles Qt (LGPL), FFmpeg with x264 via PyAV (GPL), ONNX Runtime
+(MIT) and OpenMMLab's RTMPose/YOLOX models (Apache-2.0). That is fine for the team's own
+use; distributing the .exe more widely means following the GPL (e.g. offering the
+source code).
 
 ## Layout
 
@@ -153,6 +161,17 @@ Peaks per turn ignore the 10 % most extreme frames, so a few bad detections don'
 decide them. Inclination and angulation describe sideways lean: they are meaningful for
 clips filmed from behind or in front; from the side they mostly show fore/aft. All
 angles are 2D, in the image: compare runs filmed from the same spot.
+
+## Sharing: video export and snapshots
+
+- **File → Export video...** (Ctrl+E) writes an MP4 (H.264) with the drawings, the
+  skeleton and a caption (athlete, date, time, current turn, inclination and
+  angulation) burned in. Choose the part (loop region, first to last marker, or the
+  whole clip), the speed (normal, half or quarter: slow motion that plays smoothly
+  anywhere) and the size. About 45 ms per frame, so a 30 s clip takes about a minute.
+- **File → Save snapshot...** (Ctrl+Shift+S) saves the frame on screen with its overlays
+  as PNG or JPEG; **Copy snapshot** (Ctrl+Shift+C) puts it on the clipboard to paste
+  into a message or document.
 
 ## Saved data
 

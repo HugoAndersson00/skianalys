@@ -7,7 +7,9 @@ import numpy as np
 from PySide6.QtCore import QLocale, QPoint, QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
+    QDialog,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
@@ -36,10 +38,12 @@ from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
 from skianalys.ui.compare_dialog import CompareDialog
 from skianalys.ui.compare_window import CompareWindow
 from skianalys.ui.document import ClipDocument
+from skianalys.ui.export_video import ExportDialog, run_with_progress
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
 from skianalys.ui.pose_job import PoseJob
 from skianalys.ui.pose_view import PickHandler, PoseOverlay
+from skianalys.ui.render import FrameRenderer
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
 from skianalys.ui.turns_panel import TurnsPanel
@@ -178,6 +182,14 @@ class MainWindow(QMainWindow):
         self.recent_menu = file_menu.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         file_menu.addSeparator()
+        self._add_action(file_menu, "&Export video...", QKeySequence("Ctrl+E"), self.export_video)
+        self._add_action(
+            file_menu, "Save &snapshot...", QKeySequence("Ctrl+Shift+S"), self.save_snapshot
+        )
+        self._add_action(
+            file_menu, "&Copy snapshot", QKeySequence("Ctrl+Shift+C"), self.copy_snapshot
+        )
+        file_menu.addSeparator()
         self._add_action(file_menu, "&Quit", QKeySequence.StandardKey.Quit, self.close)
 
         edit_menu = self.menuBar().addMenu("&Edit")
@@ -278,6 +290,9 @@ class MainWindow(QMainWindow):
             QKeySequence.StandardKey.ZoomOut,
             lambda: self.view.zoom_by(1 / 1.5),
         )
+
+        help_menu = self.menuBar().addMenu("&Help")  # last, by convention
+        self._add_action(help_menu, "&About Skianalys", QKeySequence(), self.show_about)
 
     def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
         # Window-wide (the default context), not application-wide: keys typed into a
@@ -812,6 +827,119 @@ class MainWindow(QMainWindow):
             )
         write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
         self.statusBar().showMessage(f"Saved {path}", 6000)
+
+    # --- export -------------------------------------------------------------------------
+
+    def _renderer(self, drawings=True, skeleton=True, caption=True) -> FrameRenderer:
+        return FrameRenderer(
+            self.playback.info,
+            self.document.data,
+            self.pose,
+            self.metrics,
+            [s.turn for s in self.turn_stats],
+            drawings=drawings,
+            skeleton=skeleton and self.skeleton_action.isChecked(),
+            caption=caption,
+        )
+
+    def snapshot(self):
+        """The frame on screen with its drawings, skeleton and caption, full size."""
+        frame = self.view.frame_item.array
+        if not (self.document and self.playback) or frame is None:
+            return None
+        return self._renderer().render(self.playback.shown_index, frame)
+
+    def save_snapshot(self) -> None:
+        image = self.snapshot()
+        if image is None:
+            return
+        video = self.document.video_path
+        default = video.with_name(f"{video.stem} frame {self.playback.shown_index + 1}.png")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save snapshot", str(default), "PNG image (*.png);;JPEG image (*.jpg)"
+        )
+        if path and image.save(path):
+            self.statusBar().showMessage(f"Saved {path}", 6000)
+        elif path:
+            QMessageBox.warning(self, "Save snapshot", f"Could not save {path}")
+
+    def copy_snapshot(self) -> None:
+        image = self.snapshot()
+        if image is not None:
+            QApplication.clipboard().setImage(image)
+            self.statusBar().showMessage(
+                "Snapshot copied: paste it into a message or document", 5000
+            )
+
+    def export_ranges(self) -> list[tuple[str, int, int]]:
+        pb, doc = self.playback, self.document
+        ranges = [(f"Whole clip ({format_time(pb.info.duration, 1)})", 0, pb.last)]
+        if pb.loop_in is not None and pb.loop_out is not None:
+            ranges.insert(
+                0,
+                (
+                    f"Loop region (frames {pb.loop_in + 1}-{pb.loop_out + 1})",
+                    pb.loop_in,
+                    pb.loop_out,
+                ),
+            )
+        frames = sorted(m.frame for m in doc.data.markers)
+        if len(frames) >= 2:
+            ranges.append(
+                (
+                    f"First to last marker (frames {frames[0] + 1}-{frames[-1] + 1})",
+                    frames[0],
+                    frames[-1],
+                )
+            )
+        return ranges
+
+    def export_video(self) -> None:
+        if not (self.document and self.playback):
+            QMessageBox.information(self, "Export video", "Open a video first.")
+            return
+        self.playback.pause()
+        video = self.document.video_path
+        dialog = ExportDialog(
+            self.playback.info,
+            video.with_name(f"{video.stem} export.mp4"),
+            self.export_ranges(),
+            self.pose is not None,
+            self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        options = dialog.options()
+        if options.path.resolve() == video.resolve():
+            QMessageBox.warning(
+                self, "Export video", "Choose a different file name than the video."
+            )
+            return
+        renderer = self._renderer(options.drawings, options.skeleton, options.caption)
+        try:
+            finished = run_with_progress(self, video, renderer, options)
+        except Exception as exc:
+            QMessageBox.critical(self, "Export video", f"Export failed:\n{exc}")
+            return
+        if finished:
+            self.statusBar().showMessage(f"Exported {options.path.with_suffix('.mp4')}", 8000)
+        else:
+            self.statusBar().showMessage("Export cancelled", 4000)
+
+    def show_about(self) -> None:
+        from skianalys import __version__
+
+        QMessageBox.about(
+            self,
+            "About Skianalys",
+            f"<h3>Skianalys {__version__}</h3>"
+            "<p>Video analysis for alpine skiing: frame-accurate playback, drawing, timing, "
+            "run comparison and body tracking with ski technique metrics.</p>"
+            "<p><b>Built with</b>: Qt / PySide6 (LGPL), FFmpeg via PyAV, ONNX Runtime (MIT), "
+            "pyqtgraph (MIT), NumPy (BSD). Body tracking uses OpenMMLab's RTMPose and YOLOX "
+            "models (Apache-2.0), with pre-processing adapted from rtmlib (Apache-2.0).</p>"
+            "<p>Angles are 2D estimates from video: compare runs filmed from the same spot.</p>",
+        )
 
     def delete_tracking(self) -> None:
         if not (self.document and self.pose is not None):
