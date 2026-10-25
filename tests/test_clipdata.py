@@ -19,14 +19,17 @@ from skianalys.core.runinfo import RunInfo
 def test_json_round_trip():
     data = ClipData(
         run=RunInfo(athlete="Hugo A", date="2026-09-08", discipline="SL", place="Oslo"),
-        drawings=[Drawing("text", [(1, 1)], frame=0, text="Knä över tår", width=5)],
+        drawings=[
+            Drawing("vertical", [(1, 1), (2, 90)], frame=0),
+            Drawing("text", [(1, 1)], frame=0, text="Knä över tår"),  # temporary: not saved
+        ],
         markers=[Marker("gate", 50, 1.0, gate=5), Marker("edge", 60, 1.2)],
     )
     back = ClipData.from_json(data.to_json())
     assert back.run == data.run
-    assert [d.to_dict() for d in back.drawings] == [d.to_dict() for d in data.drawings]
+    assert [d.to_dict() for d in back.drawings] == [data.drawings[0].to_dict()]
     assert [m.to_dict() for m in back.markers] == [m.to_dict() for m in data.markers]
-    assert "Knä över tår" in data.to_json()  # readable, not \\u escapes
+    assert "Knä" not in data.to_json()  # telestrator drawings are never stored
 
 
 def test_reads_version_1_files(tmp_path):
@@ -36,7 +39,7 @@ def test_reads_version_1_files(tmp_path):
         json.dumps({"version": 1, "drawings": [drawing.to_dict()]}), encoding="utf-8"
     )
     data = load_clip_data(video)
-    assert [d.id for d in data.drawings] == [drawing.id]
+    assert data.drawings == []  # old saved drawings are temporary now: ignored
     assert data.markers == []
     assert data.run.athlete == "Ludvig"  # guessed, as the old file had no run details
 

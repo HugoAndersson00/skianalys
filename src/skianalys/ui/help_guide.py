@@ -1,0 +1,248 @@
+"""Help → User guide: how to use the app, in a window that can stay open alongside it."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QTextBrowser, QVBoxLayout, QWidget
+
+SECTIONS = [
+    ("start", "Getting started"),
+    ("play", "Watching and stepping"),
+    ("draw", "Drawing (telestrator)"),
+    ("timing", "Timing: gates and splits"),
+    ("compare", "Comparing runs"),
+    ("side", "Side by side"),
+    ("tracking", "Body tracking"),
+    ("follow", "Follow cam"),
+    ("metrics", "Technique metrics and turns"),
+    ("share", "Sharing: export and snapshots"),
+    ("keys", "All keyboard shortcuts"),
+    ("files", "Files and saving"),
+    ("tips", "Tips for good results"),
+]
+
+KEYS = [
+    ("Files", [
+        ("Ctrl+O", "Open a video (or drag it onto the window; File → Open recent)"),
+        ("Ctrl+E", "Export video"),
+        ("Ctrl+Shift+S / Ctrl+Shift+C", "Save snapshot / copy snapshot to the clipboard"),
+    ]),
+    ("Playback", [
+        ("Space", "Play / pause"),
+        ("L / K / J", "Play forward / pause / play backwards (press again: faster)"),
+        ("Up / Down", "Faster / slower (0.05× to 2×)"),
+        ("Right / Left", "Next / previous frame (Shift: 10 frames)"),
+        ("Home / End", "First / last frame"),
+        ("I / O / P / X", "Loop in point / out point / loop on-off / clear loop"),
+    ]),
+    ("View", [
+        ("Mouse wheel", "Zoom around the pointer (Ctrl+Plus / Ctrl+Minus: around the centre)"),
+        ("Drag", "Pan while zoomed in (middle button always)"),
+        ("Ctrl+0 or double-click", "Fit to window"),
+        ("C", "Follow cam on / off"),
+        ("B", "Show / hide the skeleton"),
+        ("F1", "This guide"),
+    ]),
+    ("Drawing", [
+        ("1-8", "Select, Line, Arrow, Angle, Circle, Freehand, Text, Vertical reference"),
+        ("Shift (while drawing)", "Snap lines and arrows to 45°"),
+        ("Esc", "Cancel the drawing in progress, deselect, or back to Select"),
+        ("Delete", "Delete the selected drawing (else the markers on this frame)"),
+        ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
+    ]),
+    ("Timing", [
+        ("S / G / F", "Start / gate (numbered automatically) / finish"),
+        ("E", "Edge change"),
+        ("M", "Free mark"),
+        ("Ctrl+Left / Ctrl+Right", "Previous / next marker"),
+        ("Ctrl+R", "Compare runs"),
+        ("Ctrl+Shift+R", "Side by side with another run"),
+    ]),
+    ("Analysis", [("T", "Track the skier (then click them)")]),
+    ("Compare window", [
+        (", / .", "Show run B one frame earlier / later (Ctrl: 10 frames)"),
+        ("Home", "Back to the sync point"),
+        ("C", "Follow both skiers"),
+        ("Ctrl+W", "Close the window"),
+    ]),
+]  # fmt: skip
+
+BODY = """
+<h2 id="start">Getting started</h2>
+<p>Open a video with <b>Ctrl+O</b>, by dragging the file onto the window, or from
+<b>File → Open recent</b>. The athlete, date, discipline and place are guessed from the
+file name (for example <i>Oslo 260908 SL Hugo A (4).MP4</i>) and shown in the
+<b>Timing</b> panel, where you can correct them.</p>
+<p>A typical session: watch the run in slow motion, mark the gates, track the skier, look at
+the angles and turns, compare with team mates, and share a clip or a snapshot.</p>
+
+<h2 id="play">Watching and stepping</h2>
+<ul>
+<li><b>Space</b> plays and pauses; <b>Right/Left</b> steps one frame (Shift: 10).</li>
+<li><b>Slow motion</b>: the speed box or <b>Up/Down</b>, down to 0.05×. <b>J/K/L</b> work as in
+video editors: J plays backwards, K pauses, L plays forward; press J or L again to go faster.</li>
+<li><b>Loop a turn</b>: <b>I</b> at the start, <b>O</b> at the end; <b>P</b> switches the loop on or
+off and <b>X</b> clears it.</li>
+<li><b>Zoom</b> with the mouse wheel and drag to pan; double-click or <b>Ctrl+0</b> fits the
+video again. Click or drag on the timeline to jump.</li>
+</ul>
+
+<h2 id="draw">Drawing (telestrator)</h2>
+<p>Pause on the moment you want to explain and draw on it. Pick a tool with keys
+<b>1-8</b> or the toolbar: <b>Line</b>, <b>Arrow</b> (Shift snaps to 45°), <b>Angle</b> (click
+the first point, the vertex, then the second point, e.g. hip → knee → ankle; the angle is
+shown in degrees), <b>Circle</b> (drag from the centre), <b>Freehand</b> and <b>Text</b>.
+Colours and line width are in the toolbar.</p>
+<p>Drawings work like a TV analyst's pen: <b>they disappear as soon as the video moves on</b>
+(play, step or scrub) and don't come back on replays. To keep a drawn frame, take a
+<b>snapshot</b> first (Ctrl+Shift+C copies it; Ctrl+Shift+S saves it).</p>
+<p>With <b>Select</b> (1) you can move a drawing, drag its white handles to reshape it, and
+right-click it to change its colour, edit its text or delete it. Ctrl+Z undoes.</p>
+<p>The <b>Vertical</b> tool (8) is different: drag it along a gate pole or a tree to tell the
+app where true vertical is when the camera is tilted. Vertical references are kept and
+saved, because the technique metrics are measured against them.</p>
+
+<h2 id="timing">Timing: gates and splits</h2>
+<ol>
+<li>Slow the video down (e.g. 0.25×) and tap <b>G</b> each time the skier passes a gate,
+<b>E</b> at each edge change, <b>S</b> at the start and <b>F</b> at the finish. You can also
+mark on a paused frame.</li>
+<li>Gates are numbered 1, 2, 3... automatically. Most clips show only part of the course:
+right-click the first gate → <b>Set gate number...</b> and enter the course number (e.g. 5);
+the following gates are renumbered.</li>
+<li>Fine-tune a marker by dragging it on the timeline, or step to the right frame and
+right-click it → <b>Move to this frame</b>. <b>Ctrl+Left/Right</b> jumps between markers.</li>
+</ol>
+<p>The <b>Timing</b> panel shows every marker with its split (time since the previous
+gate), the elapsed time, the turn rhythm (time between edge changes) and the total.
+Double-click a row to go there. <b>Export CSV</b> opens in Excel.</p>
+
+<h2 id="compare">Comparing runs</h2>
+<p><b>Timing → Compare runs</b> (Ctrl+R) lists the timed runs in the video's folder, from the
+same session by default (same date, discipline and place). Tick the runs to compare.</p>
+<ul>
+<li><b>Times</b>: runs are compared over the gates they all have, so clips covering different
+parts of the course still line up. Green is the best time at each gate, red shows time lost.
+Switch between time from the first common gate and time per section.</li>
+<li><b>Technique</b>: the turn averages (see Technique metrics) of the tracked runs, over the
+same common section.</li>
+</ul>
+
+<h2 id="side">Side by side</h2>
+<p>Tick two runs in Compare runs and press <b>Side by side...</b>, or use <b>Timing → Side by side
+with...</b> (Ctrl+Shift+R). Both runs play on one clock, lined up at a moment they share:</p>
+<ul>
+<li><b>Sync at</b>: a gate both runs have (the first one by default), the start, the finish, or
+the clips' first frames. <b>,</b> and <b>.</b> move run B one frame (Ctrl: 10) to fine-tune.</li>
+<li><b>View</b>: side by side, over-under, or <b>overlay</b> (B half-transparent on top of A).
+In overlay, Alt+drag moves B and Alt+wheel scales it to line up two camera framings.</li>
+<li><b>Skeletons</b> and <b>Follow skiers</b> work as in the main window.</li>
+</ul>
+
+<h2 id="tracking">Body tracking</h2>
+<p>Press <b>T</b> (Analysis → Track skier) and click the skier on a frame where they are clearly
+visible. Tracking runs in the background (roughly 20-60 seconds for a clip; the progress
+and a Cancel button are in the status bar) while you keep working.</p>
+<p>The skeleton is drawn on the video: <span style="color:#29b6f6"><b>left limbs blue</b></span>,
+<span style="color:#ff7043"><b>right limbs orange</b></span>; dashed, faint lines are joints the
+model is unsure of. <b>B</b> shows or hides it. It gets finer when the skier is small on
+screen. The <b>Angles</b> panel under the video shows the measurements over time; click a
+graph to go to that moment.</p>
+<p>In side views the model can't really tell which leg is the left one: the app keeps the
+legs consistent, but for a whole clip "left" may be the right leg.</p>
+
+<h2 id="follow">Follow cam</h2>
+<p>On a tracked clip, press <b>C</b> (View → Follow skier): the view zooms in so the skier fills
+about half of it and keeps them centred while playing or stepping, on a smoothed path. The
+mouse wheel still zooms. Dragging the view, <b>C</b> again or <b>Ctrl+0</b> stops it. The
+compare window has <b>Follow skiers</b>, and video export can follow the skier too.</p>
+
+<h2 id="metrics">Technique metrics and turns</h2>
+<ul>
+<li><b>Inclination</b>: the line from the feet to the centre of mass against vertical: how far
+the skier leans into the turn.</li>
+<li><b>Angulation</b>: how much more the legs lean than the upper body. Positive is
+angulated; around 0 means banking with the whole body in one line.</li>
+<li><b>Upper body</b>: the lean of hips → shoulders.</li>
+<li><b>Inside / outside knee</b>: knee angles (180° = straight). The inside leg is the one
+toward the lean, so this works even when left and right are mixed up.</li>
+<li><b>Hips</b>: hip angles, left and right.</li>
+</ul>
+<p><b>Turns</b> are found where the inclination changes side, or taken from your edge change
+markers (E) when the clip has at least two. In the graphs, left turns are shaded blue and
+right turns orange. The <b>Turns</b> tab (next to Timing) lists every turn with its duration,
+peak inclination and angulation, most bent knees, and when in the turn the inclination
+peaks, plus averages for left and right turns, so asymmetries stand out. Double-click a
+turn to go there. <b>Analysis → Export</b> saves the metrics per frame or per turn as CSV.</p>
+
+<h2 id="share">Sharing: export and snapshots</h2>
+<ul>
+<li><b>File → Export video...</b> (Ctrl+E): an MP4 with the skeleton and a caption (athlete,
+date, time, turn, inclination, angulation). Choose the part (loop region, first to last
+marker, or whole clip), the speed (normal, half, quarter: slow motion that plays smoothly
+everywhere), the size, and whether the camera should follow the skier.</li>
+<li><b>Snapshots</b>: <b>Ctrl+Shift+C</b> copies the frame on screen, with your drawings, the
+skeleton and the caption, to paste into a chat or a document; <b>Ctrl+Shift+S</b> saves it
+as PNG or JPEG.</li>
+</ul>
+
+<h2 id="keys">All keyboard shortcuts</h2>
+{keys}
+
+<h2 id="files">Files and saving</h2>
+<p>Everything saves automatically, next to the video:</p>
+<ul>
+<li><i>&lt;video&gt;.skianalys.json</i>: run details, markers and vertical references.</li>
+<li><i>&lt;video&gt;.skianalys.pose.npz</i>: the tracking.</li>
+</ul>
+<p>The video itself is never changed. Keep these files together with the videos when you
+move or back them up. The folder of the videos works as the project: Compare runs looks at
+the other clips in the same folder.</p>
+
+<h2 id="tips">Tips for good results</h2>
+<ul>
+<li><b>Camera position</b>: for inclination and angulation, film from behind or in front of the
+skier. From the side they mostly show forward/backward lean.</li>
+<li><b>Same spot</b>: the angles are 2D, measured in the image. Compare runs filmed from the
+same place rather than reading them as exact 3D joint angles.</li>
+<li><b>Close is better</b>: knee and hip angles of a skier far away are noisy; lean measurements
+hold up better.</li>
+<li><b>Tilted camera</b>: draw a vertical reference (8) along a gate pole.</li>
+<li><b>Gate numbers</b>: use the course's real numbers so runs line up in comparisons.</li>
+</ul>
+"""
+
+
+def _keys_table() -> str:
+    rows = []
+    for group, keys in KEYS:
+        rows.append(f'<tr><td colspan="2"><br><b>{group}</b></td></tr>')
+        for key, action in keys:
+            rows.append(f"<tr><td><code>{key}</code>&nbsp;&nbsp;&nbsp;</td><td>{action}</td></tr>")
+    return '<table cellspacing="0" cellpadding="2">' + "".join(rows) + "</table>"
+
+
+def guide_html() -> str:
+    contents = " · ".join(f'<a href="#{anchor}">{title}</a>' for anchor, title in SECTIONS)
+    return f"<h1>Skianalys user guide</h1><p><b>Contents:</b> {contents}</p>" + BODY.replace(
+        "{keys}", _keys_table()
+    )
+
+
+class HelpGuide(QDialog):
+    """Non-modal, so it can stay open next to the main window."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Skianalys user guide")
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self.resize(760, 820)
+        self.browser = QTextBrowser()
+        self.browser.setOpenLinks(True)
+        self.browser.setHtml(guide_html())
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.browser)
+
+    def show_section(self, anchor: str) -> None:
+        self.browser.scrollToAnchor(anchor)

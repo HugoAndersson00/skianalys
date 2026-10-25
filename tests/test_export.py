@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 from test_pose_ui import synthetic_track
 
 from skianalys.core.annotations import Drawing
-from skianalys.core.clipdata import ClipData, load_clip_data, save_clip_data
+from skianalys.core.clipdata import load_clip_data
 from skianalys.core.pose.processing import process
 from skianalys.core.pose.track import save_track
 from skianalys.core.video import probe
@@ -23,9 +23,6 @@ RED = "#ff0000"
 @pytest.fixture
 def clip(tmp_path, cfr_video):
     video = shutil.copy(cfr_video, tmp_path / "Oslo 260908 SL Hugo A (4).mp4")
-    # A thick red line across the frame, shown on every frame.
-    line = Drawing("line", [(10, 48), (150, 48)], frame=0, color=RED, width=6)
-    save_clip_data(video, ClipData(run=load_clip_data(video).run, drawings=[line]))
     save_track(video, synthetic_track())
     return video
 
@@ -33,6 +30,8 @@ def clip(tmp_path, cfr_video):
 def renderer_for(video, **kwargs):
     info = probe(video)
     data = load_clip_data(video)
+    # A thick red line across frame 5, as if drawn on screen there (for snapshots).
+    data.drawings = [Drawing("line", [(10, 48), (150, 48)], frame=5, color=RED, width=6)]
     from skianalys.core.pose.track import load_track
 
     pose = process(load_track(video), info.average_fps)

@@ -74,10 +74,13 @@ Click or drag on the timeline to scrub.
 | Delete | Delete the selected drawing |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 
-A drawing belongs to the frame it was drawn on and fades out over the frames around it.
-Right-click a drawing to show it for the whole clip, from or up to the current frame,
-or during the loop region, and to change its colour or delete it. Middle-drag pans
-while zoomed in.
+Drawings work like a telestrator: draw on a paused frame to explain it, and they
+disappear as soon as the video moves on (play, step or scrub); they are not saved and
+don't come back on replays. To keep a drawn frame, copy or save a snapshot first
+(Ctrl+Shift+C / Ctrl+Shift+S). Vertical references (8) are the exception: they are saved,
+because the technique metrics are measured against them. Middle-drag pans while zoomed in.
+
+Help → **User guide** (F1) explains every feature inside the app.
 
 ## Timing
 
@@ -169,8 +172,8 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 
 ## Sharing: video export and snapshots
 
-- **File → Export video...** (Ctrl+E) writes an MP4 (H.264) with the drawings, the
-  skeleton and a caption (athlete, date, time, current turn, inclination and
+- **File → Export video...** (Ctrl+E) writes an MP4 (H.264) with the skeleton and a
+  caption (athlete, date, time, current turn, inclination and
   angulation) burned in. Choose the part (loop region, first to last marker, or the
   whole clip), the speed (normal, half or quarter: slow motion that plays smoothly
   anywhere) and the size. About 45 ms per frame, so a 30 s clip takes about a minute.
@@ -180,6 +183,6 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 
 ## Saved data
 
-Drawings, markers and run details are saved automatically next to the video as
+Markers, run details and vertical references are saved automatically next to the video as
 `<video name>.skianalys.json`; tracking results as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
 files with the videos when moving or backing them up.

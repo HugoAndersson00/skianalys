@@ -1,4 +1,9 @@
-"""Drawing tools, selection, editing and undo for one clip's drawings."""
+"""Drawing tools, selection, editing and undo for one clip's drawings.
+
+Drawings work like a telestrator: they explain the frame on screen and disappear as soon
+as the video moves (play, step or scrub), never to return. Vertical references are the
+exception: they calibrate the metrics, so they are kept and saved.
+"""
 
 from __future__ import annotations
 
@@ -29,18 +34,37 @@ HIT_TOLERANCE = 7  # screen pixels
 MIN_SIZE = 4  # screen pixels; smaller drags are treated as accidental clicks
 
 
+def is_temporary(kind: str) -> bool:
+    """Telestrator drawings vanish when the video moves; vertical references stay."""
+    return kind != "vertical"
+
+
 class ReplaceDrawing(QUndoCommand):
-    """Covers add (before=None), delete (after=None) and edit, using dict snapshots."""
+    """Covers add (before=None), delete (after=None) and edit, using dict snapshots.
+
+    Once the video has moved on and temporary drawings were cleared, their commands
+    retire (become obsolete) instead of bringing a drawing back on the wrong frame.
+    """
 
     def __init__(self, layer: AnnotationLayer, drawing_id: str, before, after, text: str):
         super().__init__(text)
         self.layer, self.drawing_id, self.before, self.after = layer, drawing_id, before, after
+        self.generation = layer.generation
+        self.temporary = is_temporary((after or before)["kind"])
+
+    def _expired(self) -> bool:
+        if self.temporary and self.generation != self.layer.generation:
+            self.setObsolete(True)
+            return True
+        return False
 
     def redo(self) -> None:
-        self.layer._apply(self.drawing_id, self.after)
+        if not self._expired():
+            self.layer._apply(self.drawing_id, self.after)
 
     def undo(self) -> None:
-        self.layer._apply(self.drawing_id, self.before)
+        if not self._expired():
+            self.layer._apply(self.drawing_id, self.before)
 
 
 @dataclass
@@ -78,6 +102,7 @@ class AnnotationLayer(QObject):
         self.selected_id: str | None = None
         self._drag: _Drag | None = None
         self._creating: DrawingItem | None = None
+        self.generation = 0  # bumped whenever temporary drawings are cleared
         for drawing in self.data.drawings:
             self._add_item(drawing)
 
@@ -137,13 +162,6 @@ class AnnotationLayer(QObject):
             drawing.width = width or drawing.width
             self._commit_edit(drawing, before, "Change style")
 
-    def set_visible_range(self, start: int | None, end: int | None) -> None:
-        drawing = self.selected()
-        if drawing:
-            before = drawing.to_dict()
-            drawing.start, drawing.end = start, end
-            self._commit_edit(drawing, before, "Change visibility")
-
     def edit_text(self, drawing: Drawing) -> None:
         text, ok = QInputDialog.getText(self.view, "Edit text", "Text:", text=drawing.text)
         if ok and text.strip():
@@ -172,11 +190,25 @@ class AnnotationLayer(QObject):
         self.frame = index
         if self._creating and self._creating.drawing.frame != index:
             self.cancel_creation()
+        self.clear_temporary()
         for item in self.items.values():
             self._refresh(item)
         selected = self.selected()
         if selected and not selected.editable_at(index):
             self.select(None)
+
+    def clear_temporary(self) -> None:
+        """Remove the telestrator drawings (the video moved on)."""
+        gone = [d for d in self.data.drawings if is_temporary(d.kind)]
+        if not gone:
+            return
+        for drawing in gone:
+            self.data.drawings.remove(drawing)
+            self.view.scene().removeItem(self.items.pop(drawing.id))
+            if self.selected_id == drawing.id:
+                self.select(None)
+        self.generation += 1
+        self.changed.emit()
 
     def selected(self) -> Drawing | None:
         return self.data.drawing(self.selected_id) if self.selected_id else None

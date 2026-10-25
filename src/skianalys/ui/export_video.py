@@ -1,4 +1,5 @@
-"""Exporting a clip as an MP4 with its drawings, skeleton and caption burned in."""
+"""Exporting a clip as an MP4 with the skeleton and a caption burned in. (Drawings are
+temporary, for the frame on screen: share those with a snapshot.)"""
 
 from __future__ import annotations
 
@@ -38,7 +39,6 @@ class ExportOptions:
     end: int  # inclusive
     repeat: int  # each frame written this many times: slow motion at a normal frame rate
     height: int  # 0 = original
-    drawings: bool = True
     skeleton: bool = True
     caption: bool = True
     follow: bool = False  # crop around the tracked skier, like the follow cam
@@ -69,10 +69,9 @@ class ExportDialog(QDialog):
             if height == 0 or height < info.height:
                 text = f"{label} ({info.width}×{info.height})" if height == 0 else label
                 self.size_box.addItem(text, height)
-        self.drawings = QCheckBox("Drawings")
         self.skeleton = QCheckBox("Skeleton")
         self.caption = QCheckBox("Caption (athlete, time, turn, angles)")
-        for box in (self.drawings, self.skeleton, self.caption):
+        for box in (self.skeleton, self.caption):
             box.setChecked(True)
         self.follow = QCheckBox("Follow the skier (zoomed in)")
         self.follow.setToolTip(
@@ -93,8 +92,7 @@ class ExportDialog(QDialog):
         form.addRow("Part", self.range_box)
         form.addRow("Speed", self.speed_box)
         form.addRow("Size", self.size_box)
-        form.addRow("Show", self.drawings)
-        form.addRow("", self.skeleton)
+        form.addRow("Show", self.skeleton)
         form.addRow("", self.caption)
         form.addRow("Camera", self.follow)
         form.addRow("File", path_row)
@@ -121,7 +119,6 @@ class ExportDialog(QDialog):
             end=end,
             repeat=self.speed_box.currentData(),
             height=self.size_box.currentData(),
-            drawings=self.drawings.isChecked(),
             skeleton=self.skeleton.isChecked() and self.skeleton.isEnabled(),
             caption=self.caption.isChecked(),
             follow=self.follow.isChecked() and self.follow.isEnabled(),

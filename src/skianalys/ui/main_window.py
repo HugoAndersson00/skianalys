@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.playback: Playback | None = None
         self.document: ClipDocument | None = None
+        self._guide = None  # the user guide window, once opened
         self.layer: AnnotationLayer | None = None
         self.undo_group = QUndoGroup(self)
 
@@ -304,6 +305,8 @@ class MainWindow(QMainWindow):
         )
 
         help_menu = self.menuBar().addMenu("&Help")  # last, by convention
+        self._add_action(help_menu, "&User guide", QKeySequence("F1"), self.show_guide)
+        help_menu.addSeparator()
         self._add_action(help_menu, "&About Skianalys", QKeySequence(), self.show_about)
 
     def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
@@ -505,23 +508,6 @@ class MainWindow(QMainWindow):
         if drawing is None or pb is None:
             return
         menu = QMenu(self)
-        show = menu.addMenu("Show")
-        here = layer.frame
-        options = [
-            (f"Only on its frame ({drawing.frame + 1})", drawing.frame, drawing.frame),
-            ("Whole clip", None, None),
-            (f"From this frame ({here + 1}) on", here, None),
-            (f"Up to this frame ({here + 1})", None, here),
-        ]
-        if pb.loop_in is not None and pb.loop_out is not None:
-            options.append(
-                (f"Loop region ({pb.loop_in + 1}-{pb.loop_out + 1})", pb.loop_in, pb.loop_out)
-            )
-        for text, start, end in options:
-            action = show.addAction(text)
-            action.setCheckable(True)
-            action.setChecked((drawing.start, drawing.end) == (start, end))
-            action.triggered.connect(lambda _=False, s=start, e=end: layer.set_visible_range(s, e))
         color_menu = menu.addMenu("Colour")
         for name, color in COLORS:
             action = color_menu.addAction(swatch(color), name)
@@ -936,7 +922,8 @@ class MainWindow(QMainWindow):
                 self, "Export video", "Choose a different file name than the video."
             )
             return
-        renderer = self._renderer(options.drawings, options.skeleton, options.caption)
+        # Drawings are temporary (for the frame on screen), so not part of a video.
+        renderer = self._renderer(False, options.skeleton, options.caption)
         try:
             finished = run_with_progress(self, video, renderer, options)
         except Exception as exc:
@@ -946,6 +933,16 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Exported {options.path.with_suffix('.mp4')}", 8000)
         else:
             self.statusBar().showMessage("Export cancelled", 4000)
+
+    def show_guide(self) -> None:
+        """Open (or bring forward) the user guide, which can stay open alongside."""
+        from skianalys.ui.help_guide import HelpGuide
+
+        if self._guide is None:
+            self._guide = HelpGuide(self)
+        self._guide.show()
+        self._guide.raise_()
+        self._guide.activateWindow()
 
     def show_about(self) -> None:
         from skianalys import __version__

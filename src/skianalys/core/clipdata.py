@@ -18,6 +18,9 @@ from skianalys.core.runinfo import RunInfo, guess_run_info
 
 FORMAT_VERSION = 2  # 1: drawings only; 2: adds run details and markers
 SIDECAR_SUFFIX = ".skianalys.json"
+# Drawings are temporary (telestrator) except vertical references, which calibrate the
+# metrics. Only those are stored; other drawings in older files are ignored.
+SAVED_DRAWING_KINDS = ("vertical",)
 
 
 @dataclass
@@ -33,13 +36,14 @@ class ClipData:
         return next((m for m in self.markers if m.id == marker_id), None)
 
     def is_empty(self) -> bool:
-        return not self.drawings and not self.markers
+        saved = [d for d in self.drawings if d.kind in SAVED_DRAWING_KINDS]
+        return not saved and not self.markers
 
     def to_json(self) -> str:
         data = {
             "version": FORMAT_VERSION,
             "run": self.run.to_dict(),
-            "drawings": [d.to_dict() for d in self.drawings],
+            "drawings": [d.to_dict() for d in self.drawings if d.kind in SAVED_DRAWING_KINDS],
             "markers": [m.to_dict() for m in sorted(self.markers, key=lambda m: m.frame)],
         }
         return json.dumps(data, indent=1, ensure_ascii=False)
@@ -52,7 +56,11 @@ class ClipData:
             raise ValueError(f"File format version {version} is newer than this app supports")
         return cls(
             run=RunInfo.from_dict(data.get("run", {})),
-            drawings=[Drawing.from_dict(d) for d in data.get("drawings", [])],
+            drawings=[
+                Drawing.from_dict(d)
+                for d in data.get("drawings", [])
+                if d.get("kind") in SAVED_DRAWING_KINDS
+            ],
             markers=[Marker.from_dict(m) for m in data.get("markers", [])],
         )
 

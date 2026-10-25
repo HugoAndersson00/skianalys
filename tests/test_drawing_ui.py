@@ -154,26 +154,25 @@ def test_delete_key_and_undo(qtbot, window):
     assert len(drawings(window)) == 1
 
 
-def test_drawing_belongs_to_its_frame(qtbot, window):
+def test_drawings_vanish_when_the_video_moves(qtbot, window):
     use_tool(window, "line")
     drag(window, (20, 20), (100, 60))
-    line = drawings(window)[0]
-    item = window.layer.items[line.id]
+    use_tool(window, "vertical")
+    drag(window, (140, 90), (142, 10))
+    assert [d.kind for d in drawings(window)] == ["line", "vertical"]
 
-    window.playback.seek(1)
+    window.playback.seek(1)  # play, step or scrub: the telestrator drawing is gone
     qtbot.waitUntil(lambda: window.layer.frame == 1, timeout=3000)
-    assert 0 < item.opacity() < 1  # fading out
-    assert window.layer.selected_id is None
-    use_tool(window, "select")
-    assert window.layer.hit(QPointF(60, 40)) is None  # faded drawings can't be edited
+    assert [d.kind for d in drawings(window)] == ["vertical"]  # calibration stays
+    assert len(window.layer.items) == 1
 
-    window.playback.seek(40)
-    qtbot.waitUntil(lambda: window.layer.frame == 40, timeout=3000)
-    assert not item.isVisible()
+    window.playback.seek(0)  # coming back to its frame doesn't bring it back
+    qtbot.waitUntil(lambda: window.layer.frame == 0, timeout=3000)
+    assert [d.kind for d in drawings(window)] == ["vertical"]
 
-    window.layer.select(line.id)
-    window.layer.set_visible_range(None, None)  # whole clip
-    assert item.isVisible() and item.opacity() == 1
+    while window.undo_group.canUndo():  # undo can't resurrect it on another frame
+        window.undo_group.undo()
+    assert drawings(window) == []  # (the vertical reference was undone normally)
 
 
 def test_style_applies_to_selection_and_new_drawings(window):
@@ -201,7 +200,7 @@ def test_text_tool(monkeypatch, window):
     assert window.layer.hit(QPointF(35, 33)) is drawings(window)[0]
 
 
-def test_drawings_are_saved_and_reloaded(qtbot, tmp_path, clip):
+def test_only_vertical_references_are_saved(qtbot, tmp_path, clip):
     settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     w = MainWindow(settings)
     qtbot.addWidget(w)
@@ -210,9 +209,11 @@ def test_drawings_are_saved_and_reloaded(qtbot, tmp_path, clip):
     qtbot.waitUntil(lambda: w.playback.shown_index == 0, timeout=3000)
     w.drawing_toolbar.tool_actions["arrow"].trigger()
     drag(w, (20, 20), (100, 60))
+    w.drawing_toolbar.tool_actions["vertical"].trigger()
+    drag(w, (140, 90), (142, 10))
     w.close()  # flushes the pending save
     saved = load_clip_data(clip).drawings
-    assert [d.kind for d in saved] == ["arrow"]
+    assert [d.kind for d in saved] == ["vertical"]
 
     w2 = MainWindow(settings)
     qtbot.addWidget(w2)

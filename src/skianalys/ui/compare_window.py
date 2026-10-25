@@ -26,7 +26,6 @@ from skianalys.core.markers import Marker
 from skianalys.core.pose.processing import Pose, process
 from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
-from skianalys.ui.annotations.items import DrawingSet
 from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
@@ -135,19 +134,12 @@ class CompareWindow(QMainWindow):
         self.playbacks = tuple(Playback(p, self, cache_bytes=CACHE_BYTES) for p in self.paths)
         self.pair = SyncedPair(*self.playbacks, parent=self)
         self.panes = (ClipPane(), ClipPane())
-        self.drawings = tuple(
-            DrawingSet(pane.view.scene(), data.drawings)
-            for pane, data in zip(self.panes, self.data, strict=True)
-        )
-        # Overlay mode: B's frames (and drawings) on top of A's view.
+        # Overlay mode: B's frames (and skeleton) on top of A's view.
         view_a = self.panes[0].view
         self.overlay = FrameItem()
         self.overlay.setZValue(5)
         self.overlay.setVisible(False)
         view_a.scene().addItem(self.overlay)
-        self.overlay_drawings = DrawingSet(
-            view_a.scene(), self.data[1].drawings, parent=self.overlay
-        )
         self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
         self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
         self.follow_cams = tuple(FollowCam(pane.view) for pane in self.panes)
@@ -235,9 +227,6 @@ class CompareWindow(QMainWindow):
             bar.addWidget(self.opacity),
             bar.addWidget(self.reset_align),
         ]
-        self.show_drawings = QCheckBox("Drawings")
-        self.show_drawings.setChecked(True)
-        self.show_drawings.toggled.connect(self._toggle_drawings)
         self.show_skeletons = QCheckBox("Skeletons")
         self.show_skeletons.setChecked(True)
         self.show_skeletons.toggled.connect(self._toggle_skeletons)
@@ -246,7 +235,6 @@ class CompareWindow(QMainWindow):
         self.follow.setEnabled(any(cam.available for cam in self.follow_cams))
         self.follow.toggled.connect(self._toggle_follow)
         bar.addSeparator()
-        bar.addWidget(self.show_drawings)
         bar.addWidget(self.show_skeletons)
         bar.addWidget(self.follow)
         for widget in bar.findChildren(QWidget):
@@ -345,10 +333,6 @@ class CompareWindow(QMainWindow):
         self.overlay.setScale(info_a.width / info_b.width if info_b.width else 1.0)
         self.overlay.setPos(0, 0)
 
-    def _toggle_drawings(self, visible: bool) -> None:
-        for drawing_set in (*self.drawings, self.overlay_drawings):
-            drawing_set.set_visible(visible)
-
     def _toggle_follow(self, on: bool) -> None:
         for cam, playback in zip(self.follow_cams, self.playbacks, strict=True):
             if on:
@@ -369,7 +353,6 @@ class CompareWindow(QMainWindow):
 
     def _on_frame_a(self, index: int, image) -> None:
         self.panes[0].view.show_image(image)
-        self.drawings[0].set_frame(index)
         self.skeletons[0].set_frame(index)
         self.follow_cams[0].follow(index)
 
@@ -383,11 +366,9 @@ class CompareWindow(QMainWindow):
                 self._place_overlay()
                 self._overlay_placed = True
             self.overlay.set_image(image)
-            self.overlay_drawings.set_frame(index)
             self.overlay_skeleton.set_frame(index)
         else:
             self.panes[1].view.show_image(image)
-            self.drawings[1].set_frame(index)
             self.skeletons[1].set_frame(index)
             self.follow_cams[1].follow(index)
 
