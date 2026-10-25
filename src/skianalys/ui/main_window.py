@@ -16,13 +16,17 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from skianalys.core.csvexport import write_csv
+from skianalys.core.pose.processing import Pose, process
+from skianalys.core.pose.track import PoseTrack, load_track, pose_path
 from skianalys.core.timing import split_table
+from skianalys.ui.angle_panel import AnglePanel
 from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
 from skianalys.ui.compare_dialog import CompareDialog
@@ -30,6 +34,8 @@ from skianalys.ui.compare_window import CompareWindow
 from skianalys.ui.document import ClipDocument
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
+from skianalys.ui.pose_job import PoseJob
+from skianalys.ui.pose_view import PickHandler, PoseOverlay
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
 
@@ -100,6 +106,27 @@ class MainWindow(QMainWindow):
         self.timing_dock.setObjectName("timing")
         self.timing_dock.setWidget(self.timing_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.timing_dock)
+
+        self.pose: Pose | None = None
+        self.pose_job: PoseJob | None = None
+        self._picking: PickHandler | None = None
+        self.pose_overlay = PoseOverlay(self.view.scene())
+        self.angle_panel = AnglePanel()
+        self.angle_panel.seek_requested.connect(self._seek_paused)
+        self.angle_dock = QDockWidget("Angles", self)
+        self.angle_dock.setObjectName("angles")
+        self.angle_dock.setWidget(self.angle_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.angle_dock)
+        self.angle_dock.hide()  # shown once a clip is tracked
+        self.progress_label = QLabel()
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setMaximumWidth(220)
+        self.progress_cancel = QPushButton("Cancel")
+        self.progress_cancel.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.progress_cancel.clicked.connect(self._cancel_tracking)
+        for widget in (self.progress_label, self.progress_bar, self.progress_cancel):
+            self.statusBar().addPermanentWidget(widget)
+            widget.hide()
 
         self._create_menus()
         self._update_controls()
@@ -200,8 +227,22 @@ class MainWindow(QMainWindow):
         )
         self._add_action(timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing)
 
+        analysis_menu = self.menuBar().addMenu("&Analysis")
+        self._add_action(analysis_menu, "Track skier...", QKeySequence("T"), self.start_tracking)
+        self.skeleton_action = self._add_action(
+            analysis_menu, "Show skeleton", QKeySequence("B"), lambda: None
+        )
+        self.skeleton_action.setCheckable(True)
+        self.skeleton_action.setChecked(True)
+        self.skeleton_action.toggled.connect(self.pose_overlay.set_visible)
+        self.delete_pose_action = self._add_action(
+            analysis_menu, "Delete tracking...", QKeySequence(), self.delete_tracking
+        )
+        self.delete_pose_action.setEnabled(False)
+
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.timing_dock.toggleViewAction())
+        view_menu.addAction(self.angle_dock.toggleViewAction())
         view_menu.addSeparator()
         self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self.view.fit)
         self._add_action(
@@ -303,6 +344,7 @@ class MainWindow(QMainWindow):
         self.drawing_toolbar.set_layer(layer)
         self.timing_panel.set_document(document)
         self.timeline.set_markers(document.data.markers)
+        self._load_pose(path)
         if document.load_error:
             QMessageBox.warning(self, "Saved data", document.load_error)
 
@@ -315,9 +357,11 @@ class MainWindow(QMainWindow):
             self.undo_group.removeStack(self.document.undo_stack)
             self.document.deleteLater()
         self.document = self.layer = None
+        self._picking = None
         self.view.input_handler = None
         self.drawing_toolbar.set_layer(None)
         self.timing_panel.set_document(None)
+        self._set_pose(None)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -351,6 +395,8 @@ class MainWindow(QMainWindow):
         if self.layer:
             self.layer.set_frame(index)
         self.timing_panel.show_frame(index)
+        self.pose_overlay.set_frame(index)
+        self.angle_panel.set_frame(index)
         self.view.show_image(image)
         info = self.playback.info
         self.position_label.setText(
@@ -391,7 +437,9 @@ class MainWindow(QMainWindow):
                 stack.endMacro()
 
     def _escape(self) -> None:
-        if self.layer:
+        if self._picking:
+            self._end_pick("Tracking cancelled")
+        elif self.layer:
             self.layer.escape()
 
     def _drawing_menu(self, drawing_id: str, global_pos: QPoint) -> None:
@@ -437,6 +485,7 @@ class MainWindow(QMainWindow):
     def _on_markers_changed(self) -> None:
         if self.document:
             self.timeline.set_markers(self.document.data.markers)
+            self.angle_panel.set_markers(self.document.data.markers)
             self.timing_panel.show_frame(self.playback.shown_index if self.playback else 0)
 
     def _add_marker(self, kind: str) -> None:
@@ -558,7 +607,119 @@ class MainWindow(QMainWindow):
         write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
         self.statusBar().showMessage(f"Saved {path}", 6000)
 
+    # --- body tracking --------------------------------------------------------------------
+
+    def start_tracking(self) -> None:
+        """Ask for a click on the skier; tracking then runs in the background."""
+        if not (self.document and self.playback):
+            return
+        if self.pose_job is not None:
+            QMessageBox.information(self, "Track skier", "Tracking is already running.")
+            return
+        if self.pose is not None:
+            answer = QMessageBox.question(
+                self, "Track skier", "This clip is already tracked. Track again and replace it?"
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.playback.pause()
+        self._picking = PickHandler(self._on_pick, lambda: self._end_pick("Tracking cancelled"))
+        self.view.input_handler = self._picking
+        self.view.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        self.statusBar().showMessage(
+            "Click the skier to track (on a frame where they are clearly visible). "
+            "Esc or right-click cancels."
+        )
+
+    def _end_pick(self, message: str = "") -> None:
+        self._picking = None
+        self.view.input_handler = self.layer
+        if self.layer:
+            self.layer.set_tool(self.layer.tool)  # restores its cursor
+        if message:
+            self.statusBar().showMessage(message, 4000)
+
+    def _on_pick(self, pos) -> None:
+        self._end_pick()
+        job = PoseJob(self.document.video_path, self.playback.shown_index, (pos.x(), pos.y()), self)
+        job.progress.connect(self._on_pose_progress)
+        job.succeeded.connect(self._on_pose_done)
+        job.failed.connect(self._on_pose_failed)
+        job.finished.connect(job.deleteLater)
+        self.pose_job = job
+        self._show_progress(True)
+        self._on_pose_progress("Starting", 0, 0)
+        job.start()
+
+    def _show_progress(self, visible: bool) -> None:
+        for widget in (self.progress_label, self.progress_bar, self.progress_cancel):
+            widget.setVisible(visible)
+
+    def _on_pose_progress(self, text: str, done: int, total: int) -> None:
+        self.progress_label.setText(text)
+        self.progress_bar.setRange(0, total)  # 0..0 shows a busy indicator
+        self.progress_bar.setValue(done)
+
+    def _cancel_tracking(self) -> None:
+        if self.pose_job:
+            self.pose_job.cancel()
+            self.progress_label.setText("Cancelling...")
+
+    def _on_pose_done(self, track: PoseTrack) -> None:
+        video = self.pose_job.video if self.pose_job else None
+        self.pose_job = None
+        self._show_progress(False)
+        if self.document and self.document.video_path == video:
+            self._set_pose(track)
+        seconds = track.meta.get("seconds", 0)
+        self.statusBar().showMessage(
+            f"Tracked the skier in {track.coverage:.0%} of frames ({seconds:.0f} s)", 8000
+        )
+
+    def _on_pose_failed(self, message: str) -> None:
+        self.pose_job = None
+        self._show_progress(False)
+        if message:
+            QMessageBox.warning(self, "Track skier", message)
+        else:
+            self.statusBar().showMessage("Tracking cancelled", 4000)
+
+    def _load_pose(self, video: Path) -> None:
+        try:
+            track = load_track(video)
+        except Exception as exc:  # unreadable file: the clip can simply be tracked again
+            self.statusBar().showMessage(f"Could not read the tracking file: {exc}", 8000)
+            track = None
+        self._set_pose(track)
+
+    def _set_pose(self, track: PoseTrack | None) -> None:
+        info = self.playback.info if self.playback else None
+        self.pose = process(track, info.average_fps or 25) if track is not None and info else None
+        self.pose_overlay.set_pose(self.pose)
+        self.angle_panel.set_pose(self.pose, info if self.pose else None)
+        if self.pose is not None:
+            if self.document:
+                self.angle_panel.set_markers(self.document.data.markers)
+            self.angle_panel.set_frame(self.playback.shown_index)
+            if not self.angle_dock.isVisible():
+                self.angle_dock.show()
+                self.resizeDocks(
+                    [self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical
+                )
+        self.delete_pose_action.setEnabled(self.pose is not None)
+
+    def delete_tracking(self) -> None:
+        if not (self.document and self.pose is not None):
+            return
+        answer = QMessageBox.question(self, "Delete tracking", "Delete the skeleton for this clip?")
+        if answer == QMessageBox.StandardButton.Yes:
+            pose_path(self.document.video_path).unlink(missing_ok=True)
+            self._set_pose(None)
+
     def closeEvent(self, event) -> None:
+        if self.pose_job:
+            self.pose_job.cancel()
+            self.pose_job.wait(5000)
         self.settings.setValue("geometry", self.saveGeometry())
         self._close_document()
         if self.playback:

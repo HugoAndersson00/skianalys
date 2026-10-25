@@ -23,10 +23,13 @@ from PySide6.QtWidgets import (
 
 from skianalys.core.clipdata import ClipData, load_clip_data
 from skianalys.core.markers import Marker
+from skianalys.core.pose.processing import Pose, process
+from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
 from skianalys.ui.annotations.items import DrawingSet
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
+from skianalys.ui.pose_view import PoseOverlay
 from skianalys.ui.sync import SyncedPair
 from skianalys.ui.timeline import Timeline, format_time
 
@@ -36,6 +39,15 @@ LAYOUTS = ("Side by side", "Over-under", "Overlay")
 CTRL = Qt.KeyboardModifier.ControlModifier
 CACHE_BYTES = 256 * 2**20  # per clip: two clips are open at once
 ALIGN_WHEEL_STEP = 1.02  # overlay scale per wheel notch
+
+
+def _load_pose(path: Path, fps: float) -> Pose | None:
+    try:
+        track = load_track(path)
+    except Exception:
+        log.exception("Could not read tracking for %s", path)
+        return None
+    return process(track, fps or 25) if track is not None else None
 
 
 def _load(path: Path) -> ClipData:
@@ -135,6 +147,13 @@ class CompareWindow(QMainWindow):
         self.overlay_drawings = DrawingSet(
             view_a.scene(), self.data[1].drawings, parent=self.overlay
         )
+        self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
+        self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
+        for i, playback in enumerate(self.playbacks):
+            pose = _load_pose(self.paths[i], playback.info.average_fps)
+            self.skeletons[i].set_pose(pose)
+            if i == 1:
+                self.overlay_skeleton.set_pose(pose)
         self.aligner = OverlayAligner(self.overlay)
         view_a.input_handler = self.aligner
         self._last_b: tuple[int, object] | None = None
@@ -215,8 +234,12 @@ class CompareWindow(QMainWindow):
         self.show_drawings = QCheckBox("Drawings")
         self.show_drawings.setChecked(True)
         self.show_drawings.toggled.connect(self._toggle_drawings)
+        self.show_skeletons = QCheckBox("Skeletons")
+        self.show_skeletons.setChecked(True)
+        self.show_skeletons.toggled.connect(self._toggle_skeletons)
         bar.addSeparator()
         bar.addWidget(self.show_drawings)
+        bar.addWidget(self.show_skeletons)
         for widget in bar.findChildren(QWidget):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -316,6 +339,10 @@ class CompareWindow(QMainWindow):
         for drawing_set in (*self.drawings, self.overlay_drawings):
             drawing_set.set_visible(visible)
 
+    def _toggle_skeletons(self, visible: bool) -> None:
+        for overlay in (*self.skeletons, self.overlay_skeleton):
+            overlay.set_visible(visible)
+
     def _fit(self) -> None:
         for pane in self.panes:
             pane.view.fit()
@@ -325,6 +352,7 @@ class CompareWindow(QMainWindow):
     def _on_frame_a(self, index: int, image) -> None:
         self.panes[0].view.show_image(image)
         self.drawings[0].set_frame(index)
+        self.skeletons[0].set_frame(index)
 
     def _on_frame_b(self, index: int, image) -> None:
         self._last_b = (index, image)
@@ -337,9 +365,11 @@ class CompareWindow(QMainWindow):
                 self._overlay_placed = True
             self.overlay.set_image(image)
             self.overlay_drawings.set_frame(index)
+            self.overlay_skeleton.set_frame(index)
         else:
             self.panes[1].view.show_image(image)
             self.drawings[1].set_frame(index)
+            self.skeletons[1].set_frame(index)
 
     def _on_scrub(self, index: int) -> None:
         self.pair.pause()

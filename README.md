@@ -109,8 +109,27 @@ on one clock, lined up at a moment they share:
 - Space, J/K/L, arrows, Up/Down and Home (back to the sync point) work as in the main
   window; drawings from both runs are shown.
 
+## Body tracking
+
+**Analysis → Track skier** (T), then click the skier on a frame where they are clearly
+visible. Tracking runs in the background (about 30-60 ms per frame, so 20-60 s for a
+typical clip) while you keep working; the progress and a Cancel button are in the status
+bar. The first time, the pose models (about 70 MB) are downloaded once.
+
+- The skeleton is drawn on the video: left limbs blue, right limbs orange. Dashed,
+  faint lines are joints the model is unsure of. **B** shows/hides it.
+- The **Angles** panel shows knee and hip angles (left/right) and body lean over time,
+  with the gates as dashed lines; click a graph to go to that moment. Gaps are frames
+  where the joints weren't found reliably.
+- Left/right legs are kept consistent from frame to frame. In side views the model
+  can't really tell which leg is the left one, so for a whole clip "left" may be the
+  right leg; both legs' curves are still correct relative to each other.
+- Results are 2D angles in the image. They compare well between runs filmed from the
+  same spot, not as absolute 3D joint angles.
+- The compare window shows both runs' skeletons when both clips are tracked.
+
 ## Saved data
 
 Drawings, markers and run details are saved automatically next to the video as
-`<video name>.skianalys.json`. The video file itself is never changed. Keep the JSON
+`<video name>.skianalys.json`; tracking results as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
 files with the videos when moving or backing them up.
