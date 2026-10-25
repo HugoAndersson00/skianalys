@@ -1,46 +1,139 @@
-"""Video display: a QGraphicsView so overlays and zoom/pan can be layered on later."""
+"""Video display: a QGraphicsView so overlays can be layered on in video coordinates."""
 
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
+
+MAX_ZOOM = 16.0
+WHEEL_STEP = 1.25  # zoom factor per mouse-wheel notch
 
 
-def to_pixmap(image: np.ndarray) -> QPixmap:
-    h, w, _ = image.shape
-    qimage = QImage(image.data, w, h, image.strides[0], QImage.Format.Format_RGB888)
-    return QPixmap.fromImage(qimage.copy())  # copy: the numpy buffer may be reused
+def to_qimage(image: np.ndarray) -> QImage:
+    """Wrap an RGB (3-channel) or BGRA (4-channel) array without copying.
+
+    BGRA bytes are Qt's native RGB32 layout on little-endian machines, so Qt can draw
+    them directly. The QImage borrows the array's memory: keep the array alive.
+    """
+    h, w, channels = image.shape
+    fmt = QImage.Format.Format_RGB32 if channels == 4 else QImage.Format.Format_RGB888
+    return QImage(image.data, w, h, image.strides[0], fmt)
+
+
+class FrameItem(QGraphicsItem):
+    """Draws the current frame. Cheaper than QGraphicsPixmapItem: no QPixmap conversion."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._array: np.ndarray | None = None  # owns the memory the QImage points into
+        self._image = QImage()
+
+    def set_image(self, array: np.ndarray) -> None:
+        if array.shape[:2] != (self._image.height(), self._image.width()):
+            self.prepareGeometryChange()
+        self._array = array
+        self._image = to_qimage(array)
+        self.update()
+
+    def is_empty(self) -> bool:
+        return self._image.isNull()
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(0, 0, self._image.width(), self._image.height())
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        if not self._image.isNull():
+            painter.drawImage(QPointF(0, 0), self._image)
 
 
 class PlayerView(QGraphicsView):
-    """Shows one frame, scaled to fit. Scene coordinates are video pixel coordinates."""
+    """Shows one frame. Scene coordinates are video pixel coordinates.
+
+    Zoom is relative to "fit to window" (1.0). The mouse wheel zooms around the cursor;
+    dragging with the left or middle button pans while zoomed in; double-click fits again.
+    """
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
-        self._pixmap_item = QGraphicsPixmapItem()
-        self._pixmap_item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-        self.scene().addItem(self._pixmap_item)
+        self.frame_item = FrameItem()
+        self.scene().addItem(self.frame_item)
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontSavePainterState)
         self.setBackgroundBrush(Qt.GlobalColor.black)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.zoom = 1.0
+        self._pan_from: QPointF | None = None
 
     def show_image(self, image: np.ndarray) -> None:
-        pixmap = to_pixmap(image)
-        resized = pixmap.size() != self._pixmap_item.pixmap().size()
-        self._pixmap_item.setPixmap(pixmap)
+        resized = image.shape[:2] != (
+            int(self.frame_item.boundingRect().height()),
+            int(self.frame_item.boundingRect().width()),
+        )
+        self.frame_item.set_image(image)
         if resized:
-            self.scene().setSceneRect(self._pixmap_item.boundingRect())
-            self._fit()
+            self.scene().setSceneRect(self.frame_item.boundingRect())
+            self.fit()
+
+    def fit(self) -> None:
+        self.zoom = 1.0
+        if not self.frame_item.is_empty():
+            self.fitInView(self.frame_item, Qt.AspectRatioMode.KeepAspectRatio)
+
+    def zoom_by(self, factor: float, around_mouse: bool = False) -> None:
+        """Zoom around the view centre, or around the mouse pointer (for the wheel)."""
+        new_zoom = min(max(self.zoom * factor, 1.0), MAX_ZOOM)
+        if new_zoom == 1.0:
+            self.fit()
+            return
+        anchor = QGraphicsView.ViewportAnchor
+        self.setTransformationAnchor(
+            anchor.AnchorUnderMouse if around_mouse else anchor.AnchorViewCenter
+        )
+        self.scale(new_zoom / self.zoom, new_zoom / self.zoom)
+        self.zoom = new_zoom
+
+    # --- events --------------------------------------------------------------------------
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._fit()
+        if self.zoom == 1.0:
+            self.fit()
 
-    def _fit(self) -> None:
-        if not self._pixmap_item.pixmap().isNull():
-            self.fitInView(self._pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
+    def wheelEvent(self, event) -> None:
+        if not self.frame_item.is_empty():
+            self.zoom_by(WHEEL_STEP ** (event.angleDelta().y() / 120), around_mouse=True)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self.fit()
+
+    def mousePressEvent(self, event) -> None:
+        buttons = (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton)
+        if event.button() in buttons and self.zoom > 1.0:
+            self._pan_from = event.position()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._pan_from is None:
+            super().mouseMoveEvent(event)
+            return
+        delta = event.position() - self._pan_from
+        self._pan_from = event.position()
+        h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+        h.setValue(h.value() - round(delta.x()))
+        v.setValue(v.value() - round(delta.y()))
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._pan_from is not None:
+            self._pan_from = None
+            self.viewport().unsetCursor()
+        else:
+            super().mouseReleaseEvent(event)

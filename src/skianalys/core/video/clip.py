@@ -22,6 +22,12 @@ class ClipInfo:
     rotation: int  # degrees, as reported by the display matrix (e.g. -90 for portrait phone video)
     time_base: Fraction
     pts: tuple[int, ...]  # presentation timestamps in display order, one per frame
+    keyframes: tuple[int, ...] = ()  # indices of keyframes, the only places a seek can land
+
+    def keyframe_before(self, index: int) -> int:
+        """Index of the keyframe at or before ``index`` (where decoding must start)."""
+        i = bisect.bisect_right(self.keyframes, index) - 1
+        return self.keyframes[i] if i >= 0 else 0
 
     @property
     def frame_count(self) -> int:
@@ -66,9 +72,13 @@ def probe(path: str | Path) -> ClipInfo:
     path = Path(path)
     with av.open(str(path)) as container:
         stream = container.streams.video[0]
-        pts = sorted(p.pts for p in container.demux(stream) if p.pts is not None and p.size)
-        if not pts:
+        packets = [
+            (p.pts, p.is_keyframe) for p in container.demux(stream) if p.pts is not None and p.size
+        ]
+        if not packets:
             raise ValueError(f"No video frames in {path}")
+        pts = sorted(dict.fromkeys(p for p, _ in packets))  # display order, no duplicates
+        key_pts = {p for p, is_key in packets if is_key}
 
         container.seek(0)
         first = next(container.decode(stream))
@@ -85,5 +95,6 @@ def probe(path: str | Path) -> ClipInfo:
             height=height,
             rotation=rotation,
             time_base=stream.time_base,
-            pts=tuple(dict.fromkeys(pts)),  # drop duplicate PTS, keep order
+            pts=tuple(pts),
+            keyframes=tuple(i for i, p in enumerate(pts) if p in key_pts),
         )

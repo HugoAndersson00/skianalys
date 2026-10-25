@@ -35,8 +35,17 @@ For the folder build, copy or zip the whole `dist\Skianalys` folder; the .exe ne
 
 | Key | Action |
 |---|---|
-| Ctrl+O | Open video |
+| Ctrl+O | Open video (File → Open recent for the last 10) |
 | Space | Play / pause |
+| L / K / J | Play forward / pause / play backwards (press L or J again: faster) |
+| Up / Down | Faster / slower (0.05× – 2×) |
 | Left / Right | Step one frame |
 | Shift+Left / Shift+Right | Step 10 frames |
 | Home / End | First / last frame |
+| I / O | Set loop in / out point (loop turns on when both are set) |
+| P / X | Loop on/off / clear loop |
+| Mouse wheel | Zoom around the pointer (Ctrl+Plus / Ctrl+Minus zoom the centre) |
+| Drag (zoomed) | Pan |
+| F or double-click | Fit to window |
+
+Click or drag on the timeline to scrub.

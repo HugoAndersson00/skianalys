@@ -1,59 +1,67 @@
 from __future__ import annotations
 
-import time
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
-from skianalys.core.video import VideoDecoder
+from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
+from skianalys.ui.timeline import Timeline, format_time
 
 VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.mts);;All files (*)"
+MAX_RECENT = 10
+
+
+def _speed_label(speed: float) -> str:
+    return f"{speed:g}×"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
+        self.settings = settings or QSettings("Skianalys", "Skianalys")
         self.setWindowTitle("Skianalys")
         self.resize(1280, 800)
         self.setAcceptDrops(True)
-
-        self.decoder: VideoDecoder | None = None
-        self.index = 0
-        # Playback anchor: wall-clock start and the clip time it corresponds to.
-        self._play_wall = 0.0
-        self._play_clip_time = 0.0
-        self._timer = QTimer(self)
-        self._timer.setInterval(5)
-        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._timer.timeout.connect(self._tick)
+        self.playback: Playback | None = None
 
         self.view = PlayerView()
-        self.play_button = QPushButton("Play")
-        self.play_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.play_button.clicked.connect(self.toggle_play)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.slider.setEnabled(False)
-        self.slider.valueChanged.connect(self._on_slider)
+        self.play_button = self._button("Play", self._toggle_play)
+        self.speed_box = QComboBox()
+        self.speed_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for speed in SPEEDS:
+            self.speed_box.addItem(_speed_label(speed), speed)
+        self.speed_box.setCurrentIndex(SPEEDS.index(1.0))
+        self.speed_box.currentIndexChanged.connect(self._on_speed_box)
+        self.speed_box.setToolTip("Playback speed (Up / Down)")
+        self.loop_button = self._button("Loop", self._with_playback(Playback.toggle_loop))
+        self.loop_button.setCheckable(True)
+        self.loop_button.setToolTip("Set loop with I (in) and O (out); P toggles, X clears")
+        self.timeline = Timeline()
+        self.timeline.scrubbed.connect(self._on_scrub)
         self.position_label = QLabel("-")
-        self.position_label.setMinimumWidth(220)
+        self.position_label.setMinimumWidth(190)
 
         transport = QHBoxLayout()
+        transport.setContentsMargins(6, 0, 6, 0)
         transport.addWidget(self.play_button)
-        transport.addWidget(self.slider, 1)
+        transport.addWidget(self.speed_box)
+        transport.addWidget(self.loop_button)
+        transport.addWidget(self.timeline, 1)
         transport.addWidget(self.position_label)
 
         central = QWidget()
@@ -63,30 +71,80 @@ class MainWindow(QMainWindow):
         layout.addLayout(transport)
         self.setCentralWidget(central)
 
-        self._create_actions()
+        self._create_menus()
+        self._update_controls()
+        geometry = self.settings.value("geometry")
+        if geometry is not None:
+            self.restoreGeometry(geometry)
         self.statusBar().showMessage("Open a video with Ctrl+O or drop a file here")
 
-    def _create_actions(self) -> None:
+    def _button(self, text: str, slot: Callable[[], None]) -> QPushButton:
+        button = QPushButton(text)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.clicked.connect(slot)
+        return button
+
+    def _with_playback(self, method: Callable[..., None], *args) -> Callable[[], None]:
+        """Slot that calls ``method(playback, *args)`` if a clip is open."""
+
+        def slot() -> None:
+            if self.playback:
+                method(self.playback, *args)
+
+        return slot
+
+    # --- menus ---------------------------------------------------------------------------
+
+    def _create_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         self._add_action(
             file_menu, "&Open video...", QKeySequence.StandardKey.Open, self.open_dialog
         )
+        self.recent_menu = file_menu.addMenu("Open &recent")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         file_menu.addSeparator()
         self._add_action(file_menu, "&Quit", QKeySequence.StandardKey.Quit, self.close)
 
+        pb = self._with_playback
         play_menu = self.menuBar().addMenu("&Playback")
         for text, key, slot in [
-            ("Play / pause", "Space", self.toggle_play),
-            ("Next frame", "Right", lambda: self.step(1)),
-            ("Previous frame", "Left", lambda: self.step(-1)),
-            ("Forward 10 frames", "Shift+Right", lambda: self.step(10)),
-            ("Back 10 frames", "Shift+Left", lambda: self.step(-10)),
-            ("First frame", "Home", lambda: self.seek(0)),
-            ("Last frame", "End", lambda: self.seek(len(self.decoder) - 1 if self.decoder else 0)),
+            ("Play / pause", "Space", self._toggle_play),
+            ("Play forward (again: faster)", "L", pb(Playback.forward)),
+            ("Pause", "K", pb(Playback.pause)),
+            ("Play backwards (again: faster)", "J", pb(Playback.reverse)),
+            ("Faster", "Up", pb(Playback.faster)),
+            ("Slower", "Down", pb(Playback.slower)),
+            (None, None, None),
+            ("Next frame", "Right", pb(Playback.step, 1)),
+            ("Previous frame", "Left", pb(Playback.step, -1)),
+            ("Forward 10 frames", "Shift+Right", pb(Playback.step, 10)),
+            ("Back 10 frames", "Shift+Left", pb(Playback.step, -10)),
+            ("First frame", "Home", pb(Playback.seek, 0)),
+            ("Last frame", "End", self._seek_end),
+            (None, None, None),
+            ("Set loop in", "I", pb(Playback.set_loop_in)),
+            ("Set loop out", "O", pb(Playback.set_loop_out)),
+            ("Loop on / off", "P", pb(Playback.toggle_loop)),
+            ("Clear loop", "X", pb(Playback.clear_loop)),
         ]:
-            self._add_action(play_menu, text, QKeySequence(key), slot)
+            if text is None:
+                play_menu.addSeparator()
+            else:
+                self._add_action(play_menu, text, QKeySequence(key), slot)
 
-    def _add_action(self, menu, text, shortcut, slot) -> QAction:
+        view_menu = self.menuBar().addMenu("&View")
+        self._add_action(view_menu, "Fit to window", QKeySequence("F"), self.view.fit)
+        self._add_action(
+            view_menu, "Zoom in", QKeySequence.StandardKey.ZoomIn, lambda: self.view.zoom_by(1.5)
+        )
+        self._add_action(
+            view_menu,
+            "Zoom out",
+            QKeySequence.StandardKey.ZoomOut,
+            lambda: self.view.zoom_by(1 / 1.5),
+        )
+
+    def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
         action = QAction(text, self)
         action.setShortcut(shortcut)
         action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -94,35 +152,69 @@ class MainWindow(QMainWindow):
         menu.addAction(action)
         return action
 
+    # --- recent files --------------------------------------------------------------------
+
+    def recent_files(self) -> list[str]:
+        value = self.settings.value("recent_files", [])
+        if isinstance(value, str):  # QSettings returns a bare string for one-item lists
+            value = [value]
+        return [str(v) for v in value or []]
+
+    def _remember(self, path: Path) -> None:
+        files = [str(path)] + [f for f in self.recent_files() if Path(f) != path]
+        self.settings.setValue("recent_files", files[:MAX_RECENT])
+        self.settings.setValue("last_dir", str(path.parent))
+
+    def _fill_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        files = self.recent_files()
+        for f in files:
+            action = self.recent_menu.addAction(Path(f).name)
+            action.setToolTip(f)
+            action.setEnabled(Path(f).exists())
+            action.triggered.connect(lambda _=False, f=f: self.open_video(f))
+        if files:
+            self.recent_menu.addSeparator()
+            self.recent_menu.addAction(
+                "Clear list", lambda: self.settings.setValue("recent_files", [])
+            )
+        else:
+            self.recent_menu.addAction("(empty)").setEnabled(False)
+
     # --- opening -------------------------------------------------------------------------
 
     def open_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open video", "", VIDEO_FILTER)
+        start = str(self.settings.value("last_dir", ""))
+        path, _ = QFileDialog.getOpenFileName(self, "Open video", start, VIDEO_FILTER)
         if path:
             self.open_video(path)
 
     def open_video(self, path: str | Path) -> None:
-        self.pause()
+        path = Path(path)
         try:
-            decoder = VideoDecoder(path)
+            playback = Playback(path, self)
         except Exception as exc:  # show any probe/decode failure to the user
             QMessageBox.critical(self, "Could not open video", f"{path}\n\n{exc}")
             return
-        if self.decoder:
-            self.decoder.close()
-        self.decoder = decoder
-        info = decoder.info
+        if self.playback:
+            self.playback.close()
+            self.playback.deleteLater()
+        self.playback = playback
+        playback.frame_shown.connect(self._on_frame_shown)
+        playback.position_changed.connect(self.timeline.set_position)
+        playback.state_changed.connect(self._update_controls)
+
+        info = playback.info
         self.setWindowTitle(f"Skianalys - {info.path.name}")
-        self.slider.blockSignals(True)
-        self.slider.setRange(0, info.frame_count - 1)
-        self.slider.blockSignals(False)
-        self.slider.setEnabled(True)
+        self.timeline.set_clip(info)
+        playback.set_speed(self.speed_box.currentData())
+        self._remember(path)
         vfr = " | variable frame rate" if info.is_vfr else ""
         self.statusBar().showMessage(
             f"{info.width}x{info.height} | {info.average_fps:.2f} fps avg | "
             f"{info.frame_count} frames | {info.duration:.2f} s{vfr}"
         )
-        self.seek(0)
+        self._update_controls()
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -133,68 +225,52 @@ class MainWindow(QMainWindow):
         if urls and urls[0].isLocalFile():
             self.open_video(urls[0].toLocalFile())
 
-    # --- navigation ----------------------------------------------------------------------
+    # --- playback wiring -----------------------------------------------------------------
 
-    def seek(self, index: int) -> None:
-        if not self.decoder:
-            return
-        index = min(max(index, 0), len(self.decoder) - 1)
-        self.index = index
-        self.view.show_image(self.decoder.frame(index))
-        self.slider.blockSignals(True)
-        self.slider.setValue(index)
-        self.slider.blockSignals(False)
-        info = self.decoder.info
+    def _toggle_play(self) -> None:
+        if self.playback:
+            self.playback.toggle()
+
+    def _seek_end(self) -> None:
+        if self.playback:
+            self.playback.seek(self.playback.last)
+
+    def _on_scrub(self, index: int) -> None:
+        if self.playback:
+            self.playback.pause()
+            self.playback.seek(index)
+
+    def _on_speed_box(self) -> None:
+        if self.playback:
+            self.playback.set_speed(self.speed_box.currentData())
+
+    def _on_frame_shown(self, index: int, image) -> None:
+        self.view.show_image(image)
+        info = self.playback.info
         self.position_label.setText(
-            f"frame {index + 1} / {info.frame_count}   {info.time_of(index):7.3f} s"
+            f"{format_time(info.time_of(index), 2)}   frame {index + 1} / {info.frame_count}"
         )
 
-    def step(self, delta: int) -> None:
-        self.pause()
-        self.seek(self.index + delta)
-
-    def _on_slider(self, value: int) -> None:
-        self.pause()
-        self.seek(value)
-
-    # --- playback ------------------------------------------------------------------------
-
-    @property
-    def playing(self) -> bool:
-        return self._timer.isActive()
-
-    def toggle_play(self) -> None:
-        if self.playing:
-            self.pause()
-        else:
-            self.play()
-
-    def play(self) -> None:
-        if not self.decoder:
+    def _update_controls(self) -> None:
+        pb = self.playback
+        for widget in (self.play_button, self.speed_box, self.loop_button, self.timeline):
+            widget.setEnabled(pb is not None)
+        if pb is None:
             return
-        if self.index >= len(self.decoder) - 1:
-            self.seek(0)
-        self._play_wall = time.perf_counter()
-        self._play_clip_time = self.decoder.info.time_of(self.index)
-        self._timer.start()
-        self.play_button.setText("Pause")
-
-    def pause(self) -> None:
-        self._timer.stop()
-        self.play_button.setText("Play")
-
-    def _tick(self) -> None:
-        assert self.decoder
-        clip_time = self._play_clip_time + (time.perf_counter() - self._play_wall)
-        target = self.decoder.info.index_at(clip_time)
-        if target > self.index:
-            # Jump straight to the target if decoding fell behind wall-clock time.
-            self.seek(target)
-        if self.index >= len(self.decoder) - 1:
-            self.pause()
+        if pb.playing:
+            self.play_button.setText("Pause" if pb.direction > 0 else "Pause ◀")
+        else:
+            self.play_button.setText("Play")
+        self.speed_box.blockSignals(True)
+        self.speed_box.setCurrentIndex(SPEEDS.index(pb.speed))
+        self.speed_box.blockSignals(False)
+        has_loop = pb.loop_in is not None and pb.loop_out is not None
+        self.loop_button.setEnabled(has_loop)
+        self.loop_button.setChecked(pb.loop_enabled)
+        self.timeline.set_loop(pb.loop_in, pb.loop_out, pb.loop_enabled)
 
     def closeEvent(self, event) -> None:
-        self.pause()
-        if self.decoder:
-            self.decoder.close()
+        self.settings.setValue("geometry", self.saveGeometry())
+        if self.playback:
+            self.playback.close()
         super().closeEvent(event)

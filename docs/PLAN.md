@@ -74,6 +74,8 @@ Key design points:
 Caveat to show in the UI: these are 2D projected angles. They compare well for the same camera position across runs, not as absolute 3D values.
 
 ## Milestones (each one gives a usable app)
+Status: M0 done, M1 done (2026-10-25). Real footage is 1080p50 H.264 from one camera, GOP 24.
+
 1. **M0 Setup**: git init, uv project, ruff/pytest, CI-free local scripts, an app window that opens a video.
 2. **M1 Player**: frame-accurate stepping, scrubbing, speed 0.05×–2×, J/K/L + arrow keys, zoom/pan, loop region, recent files.
 3. **M2 Drawing tools**: line, angle (3-point, live degrees), circle, arrow, freehand, text. Each is either shown for a time range or pinned to one frame. Styles, undo/redo, saved to the project.
