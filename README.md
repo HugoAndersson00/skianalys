@@ -46,7 +46,7 @@ For the folder build, copy or zip the whole `dist\Skianalys` folder; the .exe ne
 | P / X | Loop on/off / clear loop |
 | Mouse wheel | Zoom around the pointer (Ctrl+Plus / Ctrl+Minus zoom the centre) |
 | Drag (zoomed) | Pan |
-| F or double-click | Fit to window |
+| Ctrl+0 or double-click | Fit to window |
 
 Click or drag on the timeline to scrub.
 
@@ -69,4 +69,33 @@ Right-click a drawing to show it for the whole clip, from or up to the current f
 or during the loop region, and to change its colour or delete it. Middle-drag pans
 while zoomed in.
 
-Drawings are saved automatically next to the video as `<video name>.skianalys.json`.
+## Timing
+
+| Key | Marker on the frame shown |
+|---|---|
+| S / F | Start / finish |
+| G | Gate, numbered automatically (one after the previous gate) |
+| E | Edge change (turn rhythm is the time between edge changes) |
+| M | Free mark (right-click → Rename) |
+| Ctrl+← / Ctrl+→ | Jump to the previous / next marker |
+| Delete | Delete the selected drawing, else the marker(s) on this frame |
+
+Markers can be added while playing, for example tapping G in slow motion as the skier
+passes each gate, and fine-tuned afterwards: drag a marker on the timeline, or
+right-click it to move it to the current frame, renumber gates or delete it.
+
+Use the course's real gate numbers (right-click the first gate → Set gate number): runs
+are compared over the gates they have in common, so clips covering different parts of
+the course still line up. The **Timing** panel shows each marker's split and elapsed
+time, and the turn rhythm. **Compare runs** (Ctrl+R) lists the timed runs in the
+video's folder, from the same session by default (date, discipline and place), with the
+time lost to the fastest run at every gate. Both export CSV for Excel.
+
+Athlete, date, discipline, place and run are guessed from the filename (e.g.
+`Oslo 260908 SL Hugo A (4).MP4`) and can be corrected in the Timing panel.
+
+## Saved data
+
+Drawings, markers and run details are saved automatically next to the video as
+`<video name>.skianalys.json`. The video file itself is never changed. Keep the JSON
+files with the videos when moving or backing them up.

@@ -1,0 +1,240 @@
+"""Compare split times of several runs, gate by gate."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QRadioButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from skianalys.core.clipdata import ClipData, clips_with_data
+from skianalys.core.csvexport import write_csv
+from skianalys.core.markers import TIMING_KINDS
+from skianalys.core.timing import Comparison, Run, compare
+
+GAIN = QColor("#1f9d4a")
+LOSS = QColor("#d0342c")
+
+
+def describe(data: ClipData) -> str:
+    points = sorted((m for m in data.markers if m.kind in TIMING_KINDS), key=lambda m: m.time)
+    span = f"{points[0].name} → {points[-1].name}" if len(points) >= 2 else "not timed"
+    session = " ".join(p for p in (data.run.date, data.run.discipline, data.run.place) if p)
+    return f"{session}  ·  {span}" if session else span
+
+
+def timed(data: ClipData) -> bool:
+    return sum(m.kind in TIMING_KINDS for m in data.markers) >= 2
+
+
+class CompareDialog(QDialog):
+    """Lists the timed runs in a folder; ticked runs are compared over the course points
+    (start, gates, finish) they all have."""
+
+    def __init__(self, folder: str | Path, current: Path | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Compare runs")
+        self.resize(1000, 560)
+        self.current = current
+        self.comparison: Comparison | None = None
+        self.clips = [(video, data) for video, data in clips_with_data(folder) if timed(data)]
+        current_data = next((d for v, d in self.clips if v == current), None)
+        self.session = current_data.run.session_key if current_data else None
+
+        self.same_session = QCheckBox("Only runs from the same session (date, discipline, place)")
+        self.same_session.setChecked(self.session is not None)
+        self.same_session.setEnabled(self.session is not None)
+        self.same_session.toggled.connect(self._fill_list)
+        self.run_list = QListWidget()
+        self.run_list.itemChanged.connect(self._update)
+
+        self.show_elapsed = QRadioButton("Time from first common point")
+        self.show_section = QRadioButton("Time per section (gate to gate)")
+        self.show_elapsed.setChecked(True)
+        self.show_elapsed.toggled.connect(self._update)
+        self.table = QTableWidget()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        export = QPushButton("Export CSV...")
+        export.clicked.connect(self.export_csv)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.addWidget(QLabel("<b>Runs</b> (with at least two timing markers)"))
+        left_layout.addWidget(self.same_session)
+        left_layout.addWidget(self.run_list)
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        modes = QHBoxLayout()
+        modes.addWidget(self.show_elapsed)
+        modes.addWidget(self.show_section)
+        modes.addStretch()
+        right_layout.addLayout(modes)
+        right_layout.addWidget(self.table, 1)
+        right_layout.addWidget(self.info)
+        splitter = QSplitter()
+        splitter.addWidget(left)
+        splitter.addWidget(right)
+        splitter.setSizes([330, 670])
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(export)
+        buttons.addWidget(close)
+        layout = QVBoxLayout(self)
+        layout.addWidget(splitter, 1)
+        layout.addLayout(buttons)
+        self._fill_list()
+
+    # --- run list ------------------------------------------------------------------------
+
+    def _fill_list(self) -> None:
+        only_session = self.same_session.isChecked()
+        with_signals_blocked = self.run_list.blockSignals(True)
+        self.run_list.clear()
+        for video, data in self.clips:
+            if only_session and data.run.session_key != self.session:
+                continue
+            name = data.run.display_name(video.stem)
+            item = QListWidgetItem(f"{name}\n{describe(data)}")
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if only_session else Qt.CheckState.Unchecked)
+            if video == self.current:
+                item.setCheckState(Qt.CheckState.Checked)
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+            item.setData(Qt.ItemDataRole.UserRole, str(video))
+            item.setToolTip(str(video))
+            self.run_list.addItem(item)
+        self.run_list.blockSignals(with_signals_blocked)
+        self._update()
+
+    def selected_runs(self) -> list[Run]:
+        by_path = {str(video): (video, data) for video, data in self.clips}
+        runs = []
+        for i in range(self.run_list.count()):
+            item = self.run_list.item(i)
+            if item.checkState() == Qt.CheckState.Checked:
+                video, data = by_path[item.data(Qt.ItemDataRole.UserRole)]
+                runs.append(Run(data.run.display_name(video.stem), data.markers))
+        return runs
+
+    # --- table ---------------------------------------------------------------------------
+
+    def _update(self) -> None:
+        runs = self.selected_runs()
+        self.comparison = compare(runs) if len(runs) >= 2 else None
+        self.table.clear()
+        c = self.comparison
+        if c is None:
+            self.table.setRowCount(0)
+            self.table.setColumnCount(0)
+            if not self.clips:
+                self.info.setText(
+                    "No timed runs in this folder yet: mark gates in a few clips first."
+                )
+            elif len(runs) < 2:
+                self.info.setText("Tick at least two runs to compare them.")
+            else:
+                self.info.setText(
+                    "The ticked runs have fewer than two gates in common. Check that gates "
+                    "use the course's gate numbers (right-click a gate → Set gate number)."
+                )
+            return
+
+        order = c.total_order  # fastest first
+        sections = self.show_section.isChecked()
+        self.table.setRowCount(len(c.keys) + 1)
+        self.table.setColumnCount(len(order))
+        self.table.setHorizontalHeaderLabels([c.runs[r].name for r in order])
+        self.table.setVerticalHeaderLabels(
+            [
+                c.label(i) if not sections or i == 0 else f"{c.label(i - 1)} → {c.label(i)}"
+                for i in range(len(c.keys))
+            ]
+            + ["Total"]
+        )
+        bold = QFont(self.font())
+        bold.setBold(True)
+        for col, r in enumerate(order):
+            for i in range(len(c.keys)):
+                if sections:
+                    value, delta = c.section[r][i], c.section_delta(r, i)
+                else:
+                    value, delta = c.elapsed[r][i], c.elapsed_delta(r, i)
+                self.table.setItem(i, col, self._cell(value, delta, i > 0))
+            total = c.elapsed[r][-1]
+            item = self._cell(total, c.elapsed_delta(r, len(c.keys) - 1), True)
+            item.setFont(bold)
+            self.table.setItem(len(c.keys), col, item)
+        self.info.setText(
+            f"Compared over {c.label(0)} → {c.label(len(c.keys) - 1)}, the part of the "
+            f"course all {len(order)} runs have. Differences are against the best time at "
+            "each point: green is the best, red shows time lost."
+        )
+
+    @staticmethod
+    def _cell(value: float | None, delta: float | None, show_delta: bool) -> QTableWidgetItem:
+        if value is None:
+            return QTableWidgetItem("")
+        text = f"{value:.2f}"
+        if show_delta and delta is not None:
+            text += "   (best)" if abs(delta) < 0.005 else f"   +{delta:.2f}"
+        item = QTableWidgetItem(text)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if show_delta and delta is not None:
+            item.setForeground(GAIN if abs(delta) < 0.005 else LOSS)
+        return item
+
+    # --- export --------------------------------------------------------------------------
+
+    def export_csv(self) -> None:
+        c = self.comparison
+        if c is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export comparison", "comparison.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        order = c.total_order
+        header = ["Point"]
+        for r in order:
+            name = c.runs[r].name
+            header += [f"{name} time", f"{name} +best", f"{name} section", f"{name} +best section"]
+        rows = []
+        for i in range(len(c.keys)):
+            row = [c.label(i)]
+            for r in order:
+                row += [
+                    c.elapsed[r][i],
+                    c.elapsed_delta(r, i),
+                    c.section[r][i],
+                    c.section_delta(r, i),
+                ]
+            rows.append(row)
+        write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())

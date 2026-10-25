@@ -1,26 +1,19 @@
-"""Drawings on top of a clip (lines, angles, circles, ...) and their storage.
+"""Drawings on top of a clip (lines, angles, circles, ...) and their geometry.
 
 Points are in video pixel coordinates (the upright frame), so drawings stay put when the
-view is zoomed or resized. Drawings are stored per clip in a sidecar file next to the
-video: ``<video name>.skianalys.json``.
+view is zoomed or resized. They are stored with the clip's other data (see clipdata).
 """
 
 from __future__ import annotations
 
-import json
 import math
-import os
-import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field, fields
-from pathlib import Path
 
 Point = tuple[float, float]
 
 KINDS = ("line", "arrow", "angle", "circle", "freehand", "text")
 FADE_FRAMES = 12  # outside its visible range a drawing fades out over this many frames
-FORMAT_VERSION = 1
-SIDECAR_SUFFIX = ".skianalys.json"
 
 
 @dataclass
@@ -112,54 +105,3 @@ def snap_direction(origin: Point, p: Point, step_degrees: float = 45) -> Point:
     length = math.hypot(dx, dy)
     angle = math.radians(round(math.degrees(math.atan2(dy, dx)) / step_degrees) * step_degrees)
     return (origin[0] + length * math.cos(angle), origin[1] + length * math.sin(angle))
-
-
-# --- collection and storage -------------------------------------------------------------
-
-
-@dataclass
-class Annotations:
-    drawings: list[Drawing] = field(default_factory=list)
-
-    def get(self, drawing_id: str) -> Drawing | None:
-        return next((d for d in self.drawings if d.id == drawing_id), None)
-
-    def to_json(self) -> str:
-        data = {"version": FORMAT_VERSION, "drawings": [d.to_dict() for d in self.drawings]}
-        return json.dumps(data, indent=1)
-
-    @classmethod
-    def from_json(cls, text: str) -> Annotations:
-        data = json.loads(text)
-        version = data.get("version", 0)
-        if version > FORMAT_VERSION:
-            raise ValueError(f"File format version {version} is newer than this app supports")
-        return cls([Drawing.from_dict(d) for d in data.get("drawings", [])])
-
-
-def sidecar_path(video: str | Path) -> Path:
-    video = Path(video)
-    return video.with_name(video.name + SIDECAR_SUFFIX)
-
-
-def load_annotations(video: str | Path) -> Annotations:
-    """Drawings saved for ``video``; empty if there are none. Raises on a corrupt file."""
-    path = sidecar_path(video)
-    if not path.exists():
-        return Annotations()
-    return Annotations.from_json(path.read_text(encoding="utf-8"))
-
-
-def save_annotations(video: str | Path, annotations: Annotations) -> None:
-    """Write atomically, so a crash mid-save never leaves a half-written file."""
-    path = sidecar_path(video)
-    if not annotations.drawings and not path.exists():
-        return
-    fd, tmp = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(annotations.to_json())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise

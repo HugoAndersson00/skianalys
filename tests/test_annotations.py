@@ -1,17 +1,12 @@
-import json
 import math
 
 import pytest
 
 from skianalys.core.annotations import (
     FADE_FRAMES,
-    Annotations,
     Drawing,
     angle_degrees,
     distance_to,
-    load_annotations,
-    save_annotations,
-    sidecar_path,
     snap_direction,
 )
 
@@ -56,35 +51,6 @@ def test_snap_direction_keeps_length():
     assert x == pytest.approx(0, abs=1e-9) and y == pytest.approx(math.hypot(1, 10))
 
 
-def test_json_round_trip():
-    a = Annotations(
-        [
-            Drawing("angle", [(1, 2), (3, 4), (5, 6)], frame=7, start=7, end=9, color="#ffd60a"),
-            Drawing("text", [(1, 1)], frame=0, text="Knee over toes", width=5),
-        ]
-    )
-    b = Annotations.from_json(a.to_json())
-    assert [d.to_dict() for d in b.drawings] == [d.to_dict() for d in a.drawings]
-
-
-def test_unknown_kind_and_newer_version_rejected():
+def test_unknown_kind_rejected():
     with pytest.raises(ValueError):
         Drawing("hexagon", [], frame=0)
-    with pytest.raises(ValueError, match="newer"):
-        Annotations.from_json(json.dumps({"version": 99, "drawings": []}))
-
-
-def test_save_and_load_sidecar(tmp_path):
-    video = tmp_path / "run.MP4"
-    assert sidecar_path(video).name == "run.MP4.skianalys.json"
-    save_annotations(video, Annotations())
-    assert not sidecar_path(video).exists()  # no file for a clip without drawings
-    assert load_annotations(video).drawings == []
-
-    drawing = Drawing("line", [(0, 0), (5, 5)], frame=3)
-    save_annotations(video, Annotations([drawing]))
-    assert [d.id for d in load_annotations(video).drawings] == [drawing.id]
-    assert list(tmp_path.glob("*.tmp")) == []  # temp file replaced atomically
-
-    save_annotations(video, Annotations())  # deleting every drawing is saved too
-    assert load_annotations(video).drawings == []

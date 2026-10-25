@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 import math
 from dataclasses import dataclass
-from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QUndoCommand, QUndoStack
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Signal
+from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import QGraphicsView, QInputDialog
 
-from skianalys.core.annotations import (
-    Annotations,
-    Drawing,
-    distance_to,
-    load_annotations,
-    save_annotations,
-    sidecar_path,
-    snap_direction,
-)
+from skianalys.core.annotations import Drawing, distance_to, snap_direction
 from skianalys.ui.annotations.items import HANDLE_KINDS, HANDLE_SIZE, DrawingItem, text_box
-
-log = logging.getLogger(__name__)
+from skianalys.ui.document import ClipDocument
 
 TOOLS = ("select", "line", "arrow", "angle", "circle", "freehand", "text")
 TOOL_HINTS = {
@@ -36,7 +25,6 @@ TOOL_HINTS = {
 }
 HIT_TOLERANCE = 7  # screen pixels
 MIN_SIZE = 4  # screen pixels; smaller drags are treated as accidental clicks
-SAVE_DELAY_MS = 400
 
 
 class ReplaceDrawing(QUndoCommand):
@@ -62,24 +50,24 @@ class _Drag:
 
 
 class AnnotationLayer(QObject):
-    """Owns one clip's drawings, their scene items and undo history.
+    """Edits one clip's drawings (stored in its ClipDocument) and shows them in the view.
 
     Mouse input arrives from the PlayerView in scene (video pixel) coordinates; each
     handler returns True if it used the event, so the view can pan otherwise.
-    Changes are saved to the clip's sidecar file shortly after they happen.
+    Changes go through the document's undo stack, which also saves them.
     """
 
     changed = Signal()
     selection_changed = Signal()
     tool_changed = Signal(str)
     context_menu_requested = Signal(str, QPoint)  # drawing id, global position
-    save_failed = Signal(str)
 
-    def __init__(self, view: QGraphicsView, video_path: str | Path, parent=None) -> None:
+    def __init__(self, view: QGraphicsView, document: ClipDocument, parent=None) -> None:
         super().__init__(parent)
         self.view = view
-        self.video_path = Path(video_path)
-        self.undo_stack = QUndoStack(self)
+        self.document = document
+        self.data = document.data
+        self.undo_stack = document.undo_stack
         self.items: dict[str, DrawingItem] = {}
         self.tool = "select"
         self.color = "#ff3b30"
@@ -88,49 +76,23 @@ class AnnotationLayer(QObject):
         self.selected_id: str | None = None
         self._drag: _Drag | None = None
         self._creating: DrawingItem | None = None
-        self._save_timer = QTimer(self)
-        self._save_timer.setSingleShot(True)
-        self._save_timer.setInterval(SAVE_DELAY_MS)
-        self._save_timer.timeout.connect(self.save)
-
-        self.load_error: str | None = None
-        try:
-            self.annotations = load_annotations(self.video_path)
-        except Exception as exc:  # corrupt or unreadable: keep a copy, start empty
-            self.annotations = Annotations()
-            backup = _free_backup_path(sidecar_path(self.video_path))
-            sidecar_path(self.video_path).replace(backup)
-            self.load_error = f"Could not read saved drawings ({exc}); moved to {backup.name}"
-            log.warning(self.load_error)
-        for drawing in self.annotations.drawings:
+        for drawing in self.data.drawings:
             self._add_item(drawing)
 
-    # --- lifecycle and persistence -------------------------------------------------------
-
     def close(self) -> None:
-        """Save pending changes and remove all items from the scene."""
+        """Remove all items from the scene (the document saves the data)."""
         self.cancel_creation()
-        if self._save_timer.isActive():
-            self._save_timer.stop()
-            self.save()
         for item in self.items.values():
             self.view.scene().removeItem(item)
         self.items.clear()
 
-    def save(self) -> None:
-        try:
-            save_annotations(self.video_path, self.annotations)
-        except OSError as exc:
-            log.exception("Saving drawings failed")
-            self.save_failed.emit(f"Could not save drawings: {exc}")
-
     # --- model changes (all go through the undo stack) -----------------------------------
 
     def _apply(self, drawing_id: str, snapshot: dict | None) -> None:
-        existing = self.annotations.get(drawing_id)
+        existing = self.data.drawing(drawing_id)
         if snapshot is None:
             if existing is not None:
-                self.annotations.drawings.remove(existing)
+                self.data.drawings.remove(existing)
                 self.view.scene().removeItem(self.items.pop(drawing_id))
                 if self.selected_id == drawing_id:
                     self.select(None)
@@ -139,9 +101,9 @@ class AnnotationLayer(QObject):
             self._refresh(self.items[drawing_id])
         else:
             drawing = Drawing.from_dict(snapshot)
-            self.annotations.drawings.append(drawing)
+            self.data.drawings.append(drawing)
             self._add_item(drawing)
-        self._save_timer.start()
+        self.document.changed()
         self.changed.emit()
 
     def add(self, drawing: Drawing) -> None:
@@ -215,7 +177,7 @@ class AnnotationLayer(QObject):
             self.select(None)
 
     def selected(self) -> Drawing | None:
-        return self.annotations.get(self.selected_id) if self.selected_id else None
+        return self.data.drawing(self.selected_id) if self.selected_id else None
 
     def select(self, drawing_id: str | None) -> None:
         if drawing_id == self.selected_id:
@@ -260,7 +222,7 @@ class AnnotationLayer(QObject):
         tolerance = HIT_TOLERANCE / self._scale()
         p = (pos.x(), pos.y())
         best, best_distance = None, math.inf
-        for drawing in reversed(self.annotations.drawings):
+        for drawing in reversed(self.data.drawings):
             if not drawing.editable_at(self.frame):
                 continue
             if drawing.kind == "text":
@@ -411,12 +373,3 @@ class AnnotationLayer(QObject):
         xs = [x for x, _ in drawing.points]
         ys = [y for _, y in drawing.points]
         return max(max(xs) - min(xs), max(ys) - min(ys)) * self._scale()
-
-
-def _free_backup_path(path: Path) -> Path:
-    candidate = path.with_name(path.name + ".bak")
-    n = 1
-    while candidate.exists():
-        n += 1
-        candidate = path.with_name(f"{path.name}.bak{n}")
-    return candidate

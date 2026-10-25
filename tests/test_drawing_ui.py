@@ -7,11 +7,12 @@ from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
-from skianalys.core.annotations import angle_degrees, load_annotations, sidecar_path
+from skianalys.core.annotations import angle_degrees
+from skianalys.core.clipdata import load_clip_data, sidecar_path
+from skianalys.core.video import probe
 from skianalys.ui.annotations import layer as layer_module
-from skianalys.ui.annotations.layer import AnnotationLayer
+from skianalys.ui.document import ClipDocument
 from skianalys.ui.main_window import MainWindow
-from skianalys.ui.player_widget import PlayerView
 
 # Test frames are 160x96 video pixels.
 
@@ -56,7 +57,7 @@ def click(window, x, y, button=Qt.MouseButton.LeftButton):
 
 
 def drawings(window):
-    return window.layer.annotations.drawings
+    return window.layer.data.drawings
 
 
 def use_tool(window, tool):
@@ -210,22 +211,20 @@ def test_drawings_are_saved_and_reloaded(qtbot, tmp_path, clip):
     w.drawing_toolbar.tool_actions["arrow"].trigger()
     drag(w, (20, 20), (100, 60))
     w.close()  # flushes the pending save
-    saved = load_annotations(clip).drawings
+    saved = load_clip_data(clip).drawings
     assert [d.kind for d in saved] == ["arrow"]
 
     w2 = MainWindow(settings)
     qtbot.addWidget(w2)
     w2.open_video(clip)
-    assert [d.id for d in w2.layer.annotations.drawings] == [saved[0].id]
+    assert [d.id for d in w2.layer.data.drawings] == [saved[0].id]
     w2.close()
 
 
 def test_corrupt_sidecar_is_backed_up(qtbot, clip):
     sidecar_path(clip).write_text("{ not json", encoding="utf-8")
-    view = PlayerView()
-    qtbot.addWidget(view)
-    layer = AnnotationLayer(view, clip)
-    assert layer.load_error and "moved to" in layer.load_error
-    assert layer.annotations.drawings == []
+    document = ClipDocument(clip, probe(clip))
+    assert document.load_error and "moved to" in document.load_error
+    assert document.data.drawings == []
     assert not sidecar_path(clip).exists()
     assert sidecar_path(clip).with_name(sidecar_path(clip).name + ".bak").exists()

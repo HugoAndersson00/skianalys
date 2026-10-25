@@ -3,13 +3,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QLocale, QPoint, QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (
     QComboBox,
+    QDockWidget,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -18,11 +21,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from skianalys.core.csvexport import write_csv
+from skianalys.core.timing import split_table
 from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
+from skianalys.ui.compare_dialog import CompareDialog
+from skianalys.ui.document import ClipDocument
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
 from skianalys.ui.timeline import Timeline, format_time
+from skianalys.ui.timing_panel import TimingPanel
 
 VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.mts);;All files (*)"
 MAX_RECENT = 10
@@ -40,6 +48,7 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
         self.setAcceptDrops(True)
         self.playback: Playback | None = None
+        self.document: ClipDocument | None = None
         self.layer: AnnotationLayer | None = None
         self.undo_group = QUndoGroup(self)
 
@@ -59,6 +68,8 @@ class MainWindow(QMainWindow):
         self.loop_button.setToolTip("Set loop with I (in) and O (out); P toggles, X clears")
         self.timeline = Timeline()
         self.timeline.scrubbed.connect(self._on_scrub)
+        self.timeline.marker_moved.connect(self._move_marker)
+        self.timeline.marker_menu_requested.connect(self._marker_menu)
         self.position_label = QLabel("-")
         self.position_label.setMinimumWidth(190)
 
@@ -76,6 +87,18 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.view, 1)
         layout.addLayout(transport)
         self.setCentralWidget(central)
+
+        self.timing_panel = TimingPanel()
+        self.timing_panel.seek_requested.connect(self._seek_paused)
+        self.timing_panel.marker_menu_requested.connect(self._marker_menu)
+        self.timing_panel.compare_requested.connect(self.compare_runs)
+        self.timing_panel.export_requested.connect(self.export_timing)
+        for edit in self.timing_panel.findChildren(QLineEdit):
+            edit.returnPressed.connect(self.view.setFocus)  # Enter: back to the hotkeys
+        self.timing_dock = QDockWidget("Timing", self)
+        self.timing_dock.setObjectName("timing")
+        self.timing_dock.setWidget(self.timing_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.timing_dock)
 
         self._create_menus()
         self._update_controls()
@@ -119,7 +142,7 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([undo, redo])
         edit_menu.addSeparator()
         delete = self._add_action(
-            edit_menu, "&Delete drawing", QKeySequence.StandardKey.Delete, self._delete_drawing
+            edit_menu, "&Delete drawing or marker", QKeySequence.StandardKey.Delete, self._delete
         )
         delete.setShortcuts([QKeySequence.StandardKey.Delete, QKeySequence("Backspace")])
         self._add_action(edit_menu, "Cancel / deselect", QKeySequence("Esc"), self._escape)
@@ -151,8 +174,32 @@ class MainWindow(QMainWindow):
             else:
                 self._add_action(play_menu, text, QKeySequence(key), slot)
 
+        timing_menu = self.menuBar().addMenu("&Timing")
+        for text, key, kind in [
+            ("Mark start", "S", "start"),
+            ("Mark gate (numbered automatically)", "G", "gate"),
+            ("Mark finish", "F", "finish"),
+            ("Mark edge change", "E", "edge"),
+            ("Mark (free label)", "M", "mark"),
+        ]:
+            self._add_action(
+                timing_menu, text, QKeySequence(key), lambda _=False, k=kind: self._add_marker(k)
+            )
+        timing_menu.addSeparator()
+        self._add_action(
+            timing_menu, "Previous marker", QKeySequence("Ctrl+Left"), lambda: self._jump_marker(-1)
+        )
+        self._add_action(
+            timing_menu, "Next marker", QKeySequence("Ctrl+Right"), lambda: self._jump_marker(1)
+        )
+        timing_menu.addSeparator()
+        self._add_action(timing_menu, "Compare runs...", QKeySequence("Ctrl+R"), self.compare_runs)
+        self._add_action(timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing)
+
         view_menu = self.menuBar().addMenu("&View")
-        self._add_action(view_menu, "Fit to window", QKeySequence("F"), self.view.fit)
+        view_menu.addAction(self.timing_dock.toggleViewAction())
+        view_menu.addSeparator()
+        self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self.view.fit)
         self._add_action(
             view_menu, "Zoom in", QKeySequence.StandardKey.ZoomIn, lambda: self.view.zoom_by(1.5)
         )
@@ -223,11 +270,11 @@ class MainWindow(QMainWindow):
         playback.frame_shown.connect(self._on_frame_shown)
         playback.position_changed.connect(self.timeline.set_position)
         playback.state_changed.connect(self._update_controls)
-        self._open_layer(path)
 
         info = playback.info
         self.setWindowTitle(f"Skianalys - {info.path.name}")
-        self.timeline.set_clip(info)
+        self.timeline.set_clip(info)  # before the document: this clears the markers
+        self._open_document(path)
         playback.set_speed(self.speed_box.currentData())
         self._remember(path)
         vfr = " | variable frame rate" if info.is_vfr else ""
@@ -237,28 +284,36 @@ class MainWindow(QMainWindow):
         )
         self._update_controls()
 
-    def _open_layer(self, path: Path) -> None:
-        self._close_layer()
-        layer = AnnotationLayer(self.view, path, self)
-        self.layer = layer
+    def _open_document(self, path: Path) -> None:
+        self._close_document()
+        document = ClipDocument(path, self.playback.info, self)
+        layer = AnnotationLayer(self.view, document, self)
+        self.document, self.layer = document, layer
         self.view.input_handler = layer
-        self.undo_group.addStack(layer.undo_stack)
-        self.undo_group.setActiveStack(layer.undo_stack)
+        self.undo_group.addStack(document.undo_stack)
+        self.undo_group.setActiveStack(document.undo_stack)
         layer.context_menu_requested.connect(self._drawing_menu)
-        layer.save_failed.connect(lambda msg: self.statusBar().showMessage(msg, 10000))
         layer.tool_changed.connect(lambda tool: self.statusBar().showMessage(TOOL_HINTS[tool]))
+        document.save_failed.connect(lambda msg: self.statusBar().showMessage(msg, 10000))
+        document.markers_changed.connect(self._on_markers_changed)
         self.drawing_toolbar.set_layer(layer)
-        if layer.load_error:
-            QMessageBox.warning(self, "Saved drawings", layer.load_error)
+        self.timing_panel.set_document(document)
+        self.timeline.set_markers(document.data.markers)
+        if document.load_error:
+            QMessageBox.warning(self, "Saved data", document.load_error)
 
-    def _close_layer(self) -> None:
+    def _close_document(self) -> None:
         if self.layer:
             self.layer.close()
-            self.undo_group.removeStack(self.layer.undo_stack)
             self.layer.deleteLater()
-        self.layer = None
+        if self.document:
+            self.document.close()
+            self.undo_group.removeStack(self.document.undo_stack)
+            self.document.deleteLater()
+        self.document = self.layer = None
         self.view.input_handler = None
         self.drawing_toolbar.set_layer(None)
+        self.timing_panel.set_document(None)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -291,6 +346,7 @@ class MainWindow(QMainWindow):
     def _on_frame_shown(self, index: int, image) -> None:
         if self.layer:
             self.layer.set_frame(index)
+        self.timing_panel.show_frame(index)
         self.view.show_image(image)
         info = self.playback.info
         self.position_label.setText(
@@ -317,9 +373,18 @@ class MainWindow(QMainWindow):
 
     # --- drawings -----------------------------------------------------------------------
 
-    def _delete_drawing(self) -> None:
-        if self.layer:
+    def _delete(self) -> None:
+        """Delete the selected drawing, or else the marker(s) on the current frame."""
+        if self.layer and self.layer.selected() is not None:
             self.layer.delete_selected()
+        elif self.document and self.playback:
+            markers = self.document.markers_at(self.playback.shown_index)
+            if markers:
+                stack = self.document.undo_stack
+                stack.beginMacro("Delete markers")
+                for marker in markers:
+                    self.document.delete_marker(marker)
+                stack.endMacro()
 
     def _escape(self) -> None:
         if self.layer:
@@ -327,7 +392,7 @@ class MainWindow(QMainWindow):
 
     def _drawing_menu(self, drawing_id: str, global_pos: QPoint) -> None:
         layer, pb = self.layer, self.playback
-        drawing = layer.annotations.get(drawing_id) if layer else None
+        drawing = layer.data.drawing(drawing_id) if layer else None
         if drawing is None or pb is None:
             return
         menu = QMenu(self)
@@ -358,9 +423,112 @@ class MainWindow(QMainWindow):
         menu.addAction("Delete", layer.delete_selected)
         menu.exec(global_pos)
 
+    # --- timing markers -------------------------------------------------------------------
+
+    def _seek_paused(self, frame: int) -> None:
+        if self.playback:
+            self.playback.pause()
+            self.playback.seek(frame)
+
+    def _on_markers_changed(self) -> None:
+        if self.document:
+            self.timeline.set_markers(self.document.data.markers)
+            self.timing_panel.show_frame(self.playback.shown_index if self.playback else 0)
+
+    def _add_marker(self, kind: str) -> None:
+        """Mark the frame on screen. Works while playing, e.g. tapping G in slow motion."""
+        if not (self.document and self.playback and self.playback.shown_index >= 0):
+            return
+        frame = self.playback.shown_index
+        marker = self.document.add_marker(kind, frame)
+        if marker is None:
+            self.statusBar().showMessage("That marker is already on this frame", 4000)
+        else:
+            t = format_time(marker.time, 2)
+            self.statusBar().showMessage(f"{marker.name} at {t} (frame {frame + 1})", 4000)
+
+    def _jump_marker(self, direction: int) -> None:
+        if not (self.document and self.playback):
+            return
+        here = self.playback.shown_index
+        frames = sorted({m.frame for m in self.document.data.markers})
+        if direction > 0:
+            target = next((f for f in frames if f > here), None)
+        else:
+            target = next((f for f in reversed(frames) if f < here), None)
+        if target is not None:
+            self._seek_paused(target)
+
+    def _move_marker(self, marker_id: str, frame: int) -> None:
+        marker = self.document.data.marker(marker_id) if self.document else None
+        if marker:
+            self.document.move_marker(marker, frame)
+
+    def _marker_menu(self, marker_id: str, global_pos: QPoint) -> None:
+        doc, pb = self.document, self.playback
+        marker = doc.data.marker(marker_id) if doc else None
+        if marker is None or pb is None:
+            return
+        menu = QMenu(self)
+        menu.addAction(f"Go to {marker.name.lower()}", lambda: self._seek_paused(marker.frame))
+        here = pb.shown_index
+        move = menu.addAction(
+            f"Move to this frame ({here + 1})", lambda: doc.move_marker(marker, here)
+        )
+        move.setEnabled(here != marker.frame)
+        if marker.kind == "gate":
+            menu.addAction("Set gate number...", lambda: self._renumber(marker))
+        if marker.kind == "mark":
+            menu.addAction("Rename...", lambda: self._rename(marker))
+        menu.addSeparator()
+        menu.addAction("Delete", lambda: doc.delete_marker(marker))
+        menu.exec(global_pos)
+
+    def _renumber(self, marker) -> None:
+        number, ok = QInputDialog.getInt(
+            self,
+            "Gate number",
+            "Course gate number for this gate.\nThe gates after it are numbered on from it.",
+            marker.gate or 1,
+            1,
+            999,
+        )
+        if ok and self.document:
+            self.document.renumber_gates(marker, number)
+
+    def _rename(self, marker) -> None:
+        label, ok = QInputDialog.getText(self, "Rename mark", "Label:", text=marker.label)
+        if ok and self.document:
+            self.document.rename_marker(marker, label.strip())
+
+    def compare_runs(self) -> None:
+        if not self.document:
+            QMessageBox.information(self, "Compare runs", "Open a video from the folder first.")
+            return
+        self.document.save()  # the dialog reads the files in the folder
+        path = self.document.video_path
+        CompareDialog(path.parent, path, self).exec()
+
+    def export_timing(self) -> None:
+        if not (self.document and self.document.data.markers):
+            QMessageBox.information(self, "Export timing", "This clip has no timing markers yet.")
+            return
+        doc = self.document
+        default = str(doc.video_path.with_name(doc.video_path.stem + " timing.csv"))
+        path, _ = QFileDialog.getSaveFileName(self, "Export timing", default, "CSV (*.csv)")
+        if not path:
+            return
+        rows = [
+            [row.marker.name, row.marker.frame + 1, row.marker.time, row.split, row.elapsed]
+            for row in split_table(doc.data.markers)
+        ]
+        header = ["Marker", "Frame", "Time (s)", "Split / turn (s)", "Elapsed (s)"]
+        write_csv(path, header, rows, decimal_point=QLocale().decimalPoint())
+        self.statusBar().showMessage(f"Saved {path}", 6000)
+
     def closeEvent(self, event) -> None:
         self.settings.setValue("geometry", self.saveGeometry())
-        self._close_layer()
+        self._close_document()
         if self.playback:
             self.playback.close()
         super().closeEvent(event)

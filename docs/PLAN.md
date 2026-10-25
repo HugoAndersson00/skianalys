@@ -14,8 +14,8 @@ empty. Python 3.12, Node 22 and git are installed. The user is an experienced de
 | GUI | **PySide6** (Qt 6, LGPL) | Native desktop, QGraphicsView fits overlays/zoom, good threading |
 | Decoding | **PyAV** (FFmpeg) | Frame-accurate seeking on PTS; handles variable-frame-rate (VFR) phone video, 120/240 fps slow-mo |
 | Image ops | OpenCV (`opencv-python-headless`), NumPy | Crops, resize, rendering for export |
-| Pose | **rtmlib** (RTMDet + RTMPose, ONNX, Apache-2.0) | Top-down detect→crop→pose works on small, distant skiers; no PyTorch needed |
-| Inference | onnxruntime-**directml** | GPU acceleration on any Windows GPU (falls back to CPU) |
+| Pose | **rtmlib** (YOLOX-tiny detector + RTMPose-m, ONNX, Apache-2.0) | Top-down detect→crop→pose works on small, distant skiers; no PyTorch needed. Chosen by the pose spike (below) |
+| Inference | onnxruntime (CPU) | The spike showed DirectML on Intel UHD is no faster than the CPU |
 | Tracking | ByteTrack-style IoU tracker (small, own code or `supervision`) | Keep the chosen skier's ID through spray/gates |
 | Smoothing | One-Euro filter + Savitzky–Golay for derivatives | Steady angles without killing fast edge changes |
 | Plots | pyqtgraph | Fast, timeline-synced angle graphs |
@@ -74,7 +74,7 @@ Key design points:
 Caveat to show in the UI: these are 2D projected angles. They compare well for the same camera position across runs, not as absolute 3D values.
 
 ## Milestones (each one gives a usable app)
-Status: M0, M1 and M2 done (2026-10-25); drawings are stored in per-clip sidecar files. Real footage is 1080p50 H.264 from one camera, GOP 24.
+Status: M0-M3 done (2026-10-25). Per-clip sidecar files hold run details, drawings and markers; the video folder acts as the project (no separate project file). Real footage is 1080p50 H.264 from one camera, GOP 24.
 
 1. **M0 Setup**: git init, uv project, ruff/pytest, CI-free local scripts, an app window that opens a video.
 2. **M1 Player**: frame-accurate stepping, scrubbing, speed 0.05×–2×, J/K/L + arrow keys, zoom/pan, loop region, recent files.
@@ -82,10 +82,20 @@ Status: M0, M1 and M2 done (2026-10-25); drawings are stored in per-clip sidecar
 4. **M3 Markers & timing**: hotkeys for start/gate/finish/edge change, a splits table, run-vs-run delta table, turn rhythm, CSV export.
 5. **M4 Compare**: two-up view; sync two clips on any shared marker (e.g. gate 3); linked playback with an adjustable offset; overlay/onion-skin mode with opacity and a manual scale/offset alignment.
 6. **M5 Pose**: background job with a progress bar. The user clicks the skier on one frame to choose the track. Smoothing, a skeleton overlay toggle, angle graphs synced to the playhead, and a keypoint confidence check that greys out unreliable frames.
+   Spike findings that M5 must handle: run the detector every 5th frame and follow the skeleton in between; re-acquire near the last position when lost; correct left/right leg swaps (side views) with temporal consistency; smooth over time.
 7. **M6 Ski metrics**: vertical calibration tool, turn segmentation, per-turn stats panel, metric comparison between two runs in the compare view.
 8. **M7 Export & packaging**: annotated MP4 export (drawings plus skeleton), snapshot PNGs, CSV, a PyInstaller .exe with the ONNX models bundled.
 
 Later or optional: PDF coach reports, athlete database/history trends, ski detection for ski-angle estimates (needs a custom-trained model), a camera-pan stabilization option, and ghost overlay with automatic alignment.
+
+## Pose spike results (2026-10-25, `spikes/pose_spike.py`, output in `media/pose_test/`)
+Tested on the coach's laptop (i5-1235U, Intel UHD, 8 GB) with four clips: close indoor SL with motion blur, a distant GS skier (~95 px tall), dense SL gates with people in frame, and Hirscher GS at 720p.
+- **Found the skier:** in 93–100% of frames on team clips. The tracker held the right skier with other people in frame and gates crossing the body.
+- **Confidence:** with YOLOX-tiny + RTMPose-m, 90–100% of frames have shoulders, hips, knees and ankles at ≥ 0.5 confidence. Knees drop to 77% in heavy motion blur.
+- **Speed:** detector every 5th frame gives 42 ms/frame (2.7× faster than every frame, same or better quality), so a 30 s clip takes about 1–3 min. RTMPose-x is 4× slower; its median joint difference from RTMPose-m is under 2 px.
+- **Whole-body metrics are robust:** lean from the ankle midpoint to the shoulder midpoint differs only 0.4° (median) between models.
+- **Single-joint angles are noisy on small skiers:** knee angle differs by a median of 6–7°, and by 35° at the 90th percentile, mostly from left/right leg swaps in side views. They need swap correction and smoothing, and are more trustworthy on close footage.
+- **Fails on extreme World-Cup angulation** (Hirscher lying on the snow) and when the skier is hidden behind a gate panel. Confidence usually drops there, so those frames can be greyed out.
 
 ## Risks and mitigations
 - **Small or distant skier, motion blur, snow spray, white suits on snow**: top-down crop with upscaling, letting the user pick the target, gap interpolation and confidence masking. Test early on real clips (M5 spike can run in parallel with M1).
@@ -101,4 +111,4 @@ Later or optional: PDF coach reports, athlete database/history trends, ski detec
   - project JSON round-trip
 - UI tests (pytest-qt): open a clip, step frames, draw an angle and check the stored value, save and reload the project.
 - Manual end-to-end with a reference set of 3–5 real training clips (phone 30/60/120 fps, side and front views): time a run against known gate timestamps, check that pose angles match manually drawn angles within a few degrees, export an annotated MP4 and play it in VLC.
-- Before M5, run a pose spike script on the reference clips to confirm that rtmlib detection quality and speed are acceptable on the coach's machine.
+- Pose spike done (see results above): quality and speed are acceptable on the coach's laptop.
