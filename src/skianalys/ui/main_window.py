@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QAction, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
+from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
 from skianalys.ui.timeline import Timeline, format_time
@@ -38,8 +40,12 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
         self.setAcceptDrops(True)
         self.playback: Playback | None = None
+        self.layer: AnnotationLayer | None = None
+        self.undo_group = QUndoGroup(self)
 
         self.view = PlayerView()
+        self.drawing_toolbar = DrawingToolBar(self)
+        self.addToolBar(self.drawing_toolbar)
         self.play_button = self._button("Play", self._toggle_play)
         self.speed_box = QComboBox()
         self.speed_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -105,6 +111,19 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         self._add_action(file_menu, "&Quit", QKeySequence.StandardKey.Quit, self.close)
 
+        edit_menu = self.menuBar().addMenu("&Edit")
+        undo = self.undo_group.createUndoAction(self, "&Undo")
+        undo.setShortcut(QKeySequence.StandardKey.Undo)
+        redo = self.undo_group.createRedoAction(self, "&Redo")
+        redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
+        edit_menu.addActions([undo, redo])
+        edit_menu.addSeparator()
+        delete = self._add_action(
+            edit_menu, "&Delete drawing", QKeySequence.StandardKey.Delete, self._delete_drawing
+        )
+        delete.setShortcuts([QKeySequence.StandardKey.Delete, QKeySequence("Backspace")])
+        self._add_action(edit_menu, "Cancel / deselect", QKeySequence("Esc"), self._escape)
+
         pb = self._with_playback
         play_menu = self.menuBar().addMenu("&Playback")
         for text, key, slot in [
@@ -145,9 +164,10 @@ class MainWindow(QMainWindow):
         )
 
     def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
+        # Window-wide (the default context), not application-wide: keys typed into a
+        # dialog, like the text tool's, must not trigger playback shortcuts.
         action = QAction(text, self)
         action.setShortcut(shortcut)
-        action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         action.triggered.connect(slot)
         menu.addAction(action)
         return action
@@ -203,6 +223,7 @@ class MainWindow(QMainWindow):
         playback.frame_shown.connect(self._on_frame_shown)
         playback.position_changed.connect(self.timeline.set_position)
         playback.state_changed.connect(self._update_controls)
+        self._open_layer(path)
 
         info = playback.info
         self.setWindowTitle(f"Skianalys - {info.path.name}")
@@ -215,6 +236,29 @@ class MainWindow(QMainWindow):
             f"{info.frame_count} frames | {info.duration:.2f} s{vfr}"
         )
         self._update_controls()
+
+    def _open_layer(self, path: Path) -> None:
+        self._close_layer()
+        layer = AnnotationLayer(self.view, path, self)
+        self.layer = layer
+        self.view.input_handler = layer
+        self.undo_group.addStack(layer.undo_stack)
+        self.undo_group.setActiveStack(layer.undo_stack)
+        layer.context_menu_requested.connect(self._drawing_menu)
+        layer.save_failed.connect(lambda msg: self.statusBar().showMessage(msg, 10000))
+        layer.tool_changed.connect(lambda tool: self.statusBar().showMessage(TOOL_HINTS[tool]))
+        self.drawing_toolbar.set_layer(layer)
+        if layer.load_error:
+            QMessageBox.warning(self, "Saved drawings", layer.load_error)
+
+    def _close_layer(self) -> None:
+        if self.layer:
+            self.layer.close()
+            self.undo_group.removeStack(self.layer.undo_stack)
+            self.layer.deleteLater()
+        self.layer = None
+        self.view.input_handler = None
+        self.drawing_toolbar.set_layer(None)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -245,6 +289,8 @@ class MainWindow(QMainWindow):
             self.playback.set_speed(self.speed_box.currentData())
 
     def _on_frame_shown(self, index: int, image) -> None:
+        if self.layer:
+            self.layer.set_frame(index)
         self.view.show_image(image)
         info = self.playback.info
         self.position_label.setText(
@@ -269,8 +315,52 @@ class MainWindow(QMainWindow):
         self.loop_button.setChecked(pb.loop_enabled)
         self.timeline.set_loop(pb.loop_in, pb.loop_out, pb.loop_enabled)
 
+    # --- drawings -----------------------------------------------------------------------
+
+    def _delete_drawing(self) -> None:
+        if self.layer:
+            self.layer.delete_selected()
+
+    def _escape(self) -> None:
+        if self.layer:
+            self.layer.escape()
+
+    def _drawing_menu(self, drawing_id: str, global_pos: QPoint) -> None:
+        layer, pb = self.layer, self.playback
+        drawing = layer.annotations.get(drawing_id) if layer else None
+        if drawing is None or pb is None:
+            return
+        menu = QMenu(self)
+        show = menu.addMenu("Show")
+        here = layer.frame
+        options = [
+            (f"Only on its frame ({drawing.frame + 1})", drawing.frame, drawing.frame),
+            ("Whole clip", None, None),
+            (f"From this frame ({here + 1}) on", here, None),
+            (f"Up to this frame ({here + 1})", None, here),
+        ]
+        if pb.loop_in is not None and pb.loop_out is not None:
+            options.append(
+                (f"Loop region ({pb.loop_in + 1}-{pb.loop_out + 1})", pb.loop_in, pb.loop_out)
+            )
+        for text, start, end in options:
+            action = show.addAction(text)
+            action.setCheckable(True)
+            action.setChecked((drawing.start, drawing.end) == (start, end))
+            action.triggered.connect(lambda _=False, s=start, e=end: layer.set_visible_range(s, e))
+        color_menu = menu.addMenu("Colour")
+        for name, color in COLORS:
+            action = color_menu.addAction(swatch(color), name)
+            action.triggered.connect(lambda _=False, c=color: layer.set_style(color=c))
+        if drawing.kind == "text":
+            menu.addAction("Edit text...", lambda: layer.edit_text(drawing))
+        menu.addSeparator()
+        menu.addAction("Delete", layer.delete_selected)
+        menu.exec(global_pos)
+
     def closeEvent(self, event) -> None:
         self.settings.setValue("geometry", self.saveGeometry())
+        self._close_layer()
         if self.playback:
             self.playback.close()
         super().closeEvent(event)

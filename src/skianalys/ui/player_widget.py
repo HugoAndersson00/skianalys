@@ -52,7 +52,8 @@ class PlayerView(QGraphicsView):
     """Shows one frame. Scene coordinates are video pixel coordinates.
 
     Zoom is relative to "fit to window" (1.0). The mouse wheel zooms around the cursor;
-    dragging with the left or middle button pans while zoomed in; double-click fits again.
+    dragging with the middle button (or the left button, off any drawing) pans while
+    zoomed in; double-click fits again.
     """
 
     def __init__(self, parent=None) -> None:
@@ -70,6 +71,8 @@ class PlayerView(QGraphicsView):
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.zoom = 1.0
         self._pan_from: QPointF | None = None
+        self.input_handler = None  # an AnnotationLayer, once a clip is open
+        self.viewport().setMouseTracking(True)  # angle tool previews follow the mouse
 
     def show_image(self, image: np.ndarray) -> None:
         resized = image.shape[:2] != (
@@ -110,20 +113,47 @@ class PlayerView(QGraphicsView):
         if not self.frame_item.is_empty():
             self.zoom_by(WHEEL_STEP ** (event.angleDelta().y() / 120), around_mouse=True)
 
+    # Mouse input goes to ``input_handler`` (the drawing layer) first, in scene coordinates.
+    # Whatever it doesn't use pans the view: middle button always, left button when zoomed.
+
+    def _scene_pos(self, event) -> QPointF:
+        return self.mapToScene(event.position().toPoint())
+
     def mouseDoubleClickEvent(self, event) -> None:
-        self.fit()
+        handler = self.input_handler
+        if handler and handler.double_click(
+            self._scene_pos(event),
+            event.button(),
+            event.modifiers(),
+            event.globalPosition().toPoint(),
+        ):
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.fit()
 
     def mousePressEvent(self, event) -> None:
-        buttons = (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton)
-        if event.button() in buttons and self.zoom > 1.0:
+        handler = self.input_handler
+        if (
+            event.button() != Qt.MouseButton.MiddleButton
+            and handler
+            and handler.press(
+                self._scene_pos(event),
+                event.button(),
+                event.modifiers(),
+                event.globalPosition().toPoint(),
+            )
+        ):
+            return
+        pan_buttons = (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton)
+        if event.button() in pan_buttons and self.zoom > 1.0:
             self._pan_from = event.position()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
-        else:
-            super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
         if self._pan_from is None:
-            super().mouseMoveEvent(event)
+            handler = self.input_handler
+            if handler:
+                handler.move(self._scene_pos(event), event.buttons(), event.modifiers())
             return
         delta = event.position() - self._pan_from
         self._pan_from = event.position()
@@ -135,5 +165,7 @@ class PlayerView(QGraphicsView):
         if self._pan_from is not None:
             self._pan_from = None
             self.viewport().unsetCursor()
-        else:
-            super().mouseReleaseEvent(event)
+            if self.input_handler and self.input_handler.tool != "select":
+                self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        elif self.input_handler:
+            self.input_handler.release(self._scene_pos(event), event.button(), event.modifiers())
