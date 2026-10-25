@@ -130,3 +130,13 @@ def compare(runs: list[Run]) -> Comparison | None:
         elapsed.append(tuple(t - times[0] for t in times))
         section.append((None, *(b - a for a, b in zip(times, times[1:], strict=False))))
     return Comparison(tuple(runs), keys, tuple(elapsed), tuple(section))
+
+
+def sync_points(a: list[Marker], b: list[Marker]) -> list[tuple[str, float, float]]:
+    """Moments two runs share, to line them up: (name, time in A, time in B) for each
+    course point both have (start, gates, finish), then the clips' first frames."""
+    points_a = {m.course_key: m for m in a if m.course_key is not None}
+    points_b = {m.course_key: m for m in b if m.course_key is not None}
+    common = sorted(set(points_a) & set(points_b))
+    shared = [(points_a[k].name, points_a[k].time, points_b[k].time) for k in common]
+    return [*shared, ("Clip start", 0.0, 0.0)]

@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from skianalys.core.video import FrameLoader
+from skianalys.core.video.decoder import DEFAULT_CACHE_BYTES
 
 SPEEDS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
 
@@ -25,11 +26,18 @@ class Playback(QObject):
     state_changed = Signal()
     _decoded = Signal(int, object)  # emitted on the loader thread
 
-    def __init__(self, path: str | Path, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        parent: QObject | None = None,
+        cache_bytes: int = DEFAULT_CACHE_BYTES,
+    ) -> None:
         super().__init__(parent)
         self._decoded.connect(self._on_decoded, Qt.ConnectionType.QueuedConnection)
         # BGRA is Qt's native 32-bit layout: the UI thread can draw it without converting.
-        self.loader = FrameLoader(path, self._decoded.emit, pixel_format="bgra")
+        self.loader = FrameLoader(
+            path, self._decoded.emit, pixel_format="bgra", cache_bytes=cache_bytes
+        )
         self.info = self.loader.info
         self.last = self.info.frame_count - 1
         self._interval = 1 / self.info.average_fps if self.info.average_fps else 0.04

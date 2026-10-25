@@ -94,6 +94,21 @@ time lost to the fastest run at every gate. Both export CSV for Excel.
 Athlete, date, discipline, place and run are guessed from the filename (e.g.
 `Oslo 260908 SL Hugo A (4).MP4`) and can be corrected in the Timing panel.
 
+## Side by side
+
+**Timing → Side by side with...** (Ctrl+Shift+R) picks a second video, or tick two runs
+in **Compare runs** and press **Side by side...**. The compare window plays both runs
+on one clock, lined up at a moment they share:
+
+- **Sync at**: a gate both runs have (the first common gate by default), start, finish,
+  or the clips' first frames.
+- **, / .** show B one frame earlier / later (Ctrl for 10 frames) to fine-tune the sync.
+- **View**: side by side, over-under, or **overlay** (B half-transparent on top of A).
+  In overlay, Alt+drag moves B and Alt+wheel scales it to line up the two camera views;
+  the slider sets B's opacity.
+- Space, J/K/L, arrows, Up/Down and Home (back to the sync point) work as in the main
+  window; drawings from both runs are shown.
+
 ## Saved data
 
 Drawings, markers and run details are saved automatically next to the video as

@@ -179,3 +179,38 @@ class DrawingItem(QGraphicsItem):
 
 def _xy(p: QPointF) -> tuple[float, float]:
     return p.x(), p.y()
+
+
+class DrawingSet:
+    """A clip's drawings shown read-only (e.g. in the compare window), fading by frame.
+
+    With ``parent`` the items follow that item's position and scale (overlay mode).
+    """
+
+    def __init__(self, scene, drawings: list[Drawing], parent: QGraphicsItem | None = None):
+        self.scene = scene
+        self.items = [DrawingItem(d) for d in drawings]
+        for item in self.items:
+            if parent is not None:
+                item.setParentItem(parent)
+            else:
+                scene.addItem(item)
+        self.visible = True
+        self.frame = 0
+
+    def set_frame(self, index: int) -> None:
+        self.frame = index
+        for item in self.items:
+            opacity = item.drawing.opacity_at(index)
+            item.setOpacity(opacity)
+            item.setVisible(self.visible and opacity > 0)
+
+    def set_visible(self, visible: bool) -> None:
+        self.visible = visible
+        self.set_frame(self.frame)
+
+    def remove(self) -> None:
+        for item in self.items:
+            if item.scene() is not None:
+                item.scene().removeItem(item)
+        self.items.clear()

@@ -110,6 +110,11 @@ class PlayerView(QGraphicsView):
             self.fit()
 
     def wheelEvent(self, event) -> None:
+        wheel = getattr(self.input_handler, "wheel", None)  # optional handler hook
+        # Qt turns Alt+wheel into horizontal scrolling, so take either direction.
+        delta = event.angleDelta().y() or event.angleDelta().x()
+        if wheel and wheel(self._scene_pos(event), delta, event.modifiers()):
+            return
         if not self.frame_item.is_empty():
             self.zoom_by(WHEEL_STEP ** (event.angleDelta().y() / 120), around_mouse=True)
 

@@ -26,6 +26,7 @@ from skianalys.core.timing import split_table
 from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
 from skianalys.ui.compare_dialog import CompareDialog
+from skianalys.ui.compare_window import CompareWindow
 from skianalys.ui.document import ClipDocument
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
@@ -194,6 +195,9 @@ class MainWindow(QMainWindow):
         )
         timing_menu.addSeparator()
         self._add_action(timing_menu, "Compare runs...", QKeySequence("Ctrl+R"), self.compare_runs)
+        self._add_action(
+            timing_menu, "Side by side with...", QKeySequence("Ctrl+Shift+R"), self.side_by_side
+        )
         self._add_action(timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing)
 
         view_menu = self.menuBar().addMenu("&View")
@@ -507,7 +511,35 @@ class MainWindow(QMainWindow):
             return
         self.document.save()  # the dialog reads the files in the folder
         path = self.document.video_path
-        CompareDialog(path.parent, path, self).exec()
+        dialog = CompareDialog(path.parent, path, self)
+        dialog.exec()
+        if dialog.side_by_side:
+            self.open_compare(*dialog.side_by_side)
+
+    def side_by_side(self) -> None:
+        """Pick a second video to watch next to the current one."""
+        if not self.document:
+            QMessageBox.information(self, "Side by side", "Open a video first.")
+            return
+        current = self.document.video_path
+        other, _ = QFileDialog.getOpenFileName(
+            self, "Compare with which run?", str(current.parent), VIDEO_FILTER
+        )
+        if other:
+            self.open_compare(current, Path(other))
+
+    def open_compare(self, path_a: Path, path_b: Path) -> CompareWindow | None:
+        if self.document:
+            self.document.save()  # the compare window reads the saved markers
+        if self.playback:
+            self.playback.pause()
+        try:
+            window = CompareWindow(path_a, path_b, self)
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not compare", str(exc))
+            return None
+        window.show()
+        return window
 
     def export_timing(self) -> None:
         if not (self.document and self.document.data.markers):

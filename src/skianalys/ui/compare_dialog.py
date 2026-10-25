@@ -55,6 +55,7 @@ class CompareDialog(QDialog):
         self.resize(1000, 560)
         self.current = current
         self.comparison: Comparison | None = None
+        self.side_by_side: tuple[Path, Path] | None = None  # chosen with the button
         self.clips = [(video, data) for video, data in clips_with_data(folder) if timed(data)]
         current_data = next((d for v, d in self.clips if v == current), None)
         self.session = current_data.run.session_key if current_data else None
@@ -79,6 +80,9 @@ class CompareDialog(QDialog):
         export.clicked.connect(self.export_csv)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
+        self.side_button = QPushButton("Side by side...")
+        self.side_button.setToolTip("Watch the two ticked runs side by side, synced at a gate")
+        self.side_button.clicked.connect(self._choose_side_by_side)
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
@@ -101,6 +105,7 @@ class CompareDialog(QDialog):
         splitter.addWidget(right)
         splitter.setSizes([330, 670])
         buttons = QHBoxLayout()
+        buttons.addWidget(self.side_button)
         buttons.addStretch()
         buttons.addWidget(export)
         buttons.addWidget(close)
@@ -133,20 +138,33 @@ class CompareDialog(QDialog):
         self.run_list.blockSignals(with_signals_blocked)
         self._update()
 
+    def selected_paths(self) -> list[Path]:
+        return [
+            Path(self.run_list.item(i).data(Qt.ItemDataRole.UserRole))
+            for i in range(self.run_list.count())
+            if self.run_list.item(i).checkState() == Qt.CheckState.Checked
+        ]
+
     def selected_runs(self) -> list[Run]:
-        by_path = {str(video): (video, data) for video, data in self.clips}
-        runs = []
-        for i in range(self.run_list.count()):
-            item = self.run_list.item(i)
-            if item.checkState() == Qt.CheckState.Checked:
-                video, data = by_path[item.data(Qt.ItemDataRole.UserRole)]
-                runs.append(Run(data.run.display_name(video.stem), data.markers))
-        return runs
+        by_path = dict(self.clips)
+        return [
+            Run(by_path[p].run.display_name(p.stem), by_path[p].markers)
+            for p in self.selected_paths()
+        ]
+
+    def _choose_side_by_side(self) -> None:
+        paths = self.selected_paths()
+        if len(paths) == 2:
+            if paths[1] == self.current:  # the clip being worked on goes on the left
+                paths.reverse()
+            self.side_by_side = (paths[0], paths[1])
+            self.accept()
 
     # --- table ---------------------------------------------------------------------------
 
     def _update(self) -> None:
         runs = self.selected_runs()
+        self.side_button.setEnabled(len(runs) == 2)
         self.comparison = compare(runs) if len(runs) >= 2 else None
         self.table.clear()
         c = self.comparison
