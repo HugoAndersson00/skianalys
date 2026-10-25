@@ -1,0 +1,102 @@
+# Plan: Alpine Ski Video Analysis — desktop app
+
+## Context
+A coach wants a desktop tool (Windows) for analyzing their team's alpine skiing training video.
+General-purpose tools (Kinovea, Dartfish, OnForm) don't understand skiing: turns, gates,
+edge changes, angulation/inclination. Goal: one app that does frame-accurate playback with
+drawing tools, side-by-side run comparison, gate/split timing, and AI body tracking that turns
+pose data into ski-specific metrics per turn. Greenfield: `C:\Users\elev\Desktop\projekt` is
+empty. Python 3.12, Node 22 and git are installed. The user is an experienced developer.
+
+## Tech stack
+| Concern | Choice | Why |
+|---|---|---|
+| GUI | **PySide6** (Qt 6, LGPL) | Native desktop, QGraphicsView fits overlays/zoom, good threading |
+| Decoding | **PyAV** (FFmpeg) | Frame-accurate seeking on PTS; handles variable-frame-rate (VFR) phone video, 120/240 fps slow-mo |
+| Image ops | OpenCV (`opencv-python-headless`), NumPy | Crops, resize, rendering for export |
+| Pose | **rtmlib** (RTMDet + RTMPose, ONNX, Apache-2.0) | Top-down detect→crop→pose works on small, distant skiers; no PyTorch needed |
+| Inference | onnxruntime-**directml** | GPU acceleration on any Windows GPU (falls back to CPU) |
+| Tracking | ByteTrack-style IoU tracker (small, own code or `supervision`) | Keep the chosen skier's ID through spray/gates |
+| Smoothing | One-Euro filter + Savitzky–Golay for derivatives | Steady angles without killing fast edge changes |
+| Plots | pyqtgraph | Fast, timeline-synced angle graphs |
+| Storage | Project folder: `project.json` + `pose/*.npz` cache | Readable, diffable, easy to migrate |
+| Tooling | uv, ruff, pytest, pytest-qt, PyInstaller for the .exe | |
+
+## Architecture
+Strict split: `core/` has no Qt imports (testable, reusable); `ui/` is Qt only.
+
+```
+skianalys/
+  pyproject.toml
+  src/skianalys/
+    app.py                  # entry point
+    core/
+      video/decoder.py      # PyAV wrapper: seek(frame_idx|pts), frame cache (LRU), prefetch thread
+      video/clip.py         # Clip metadata: fps, VFR timestamp table, rotation, duration
+      project.py            # Project/Athlete/Session/Clip model, JSON (de)serialization + schema version
+      annotations.py        # Line, Angle, Circle, Arrow, Freehand, Text; time range or keyframed; video coordinates
+      markers.py            # Marker types: start, gate N, finish, edge change, custom
+      timing.py             # Splits, turn rhythm, cross-run comparison tables
+      pose/pipeline.py      # rtmlib detect+pose, target selection, tracking, writes npz cache
+      pose/smoothing.py     # One-Euro, gap interpolation, confidence masking
+      analysis/metrics.py   # Joint angles + ski metrics (below)
+      analysis/turns.py     # Turn segmentation from inclination sign changes / markers
+      export/video.py       # Render overlays into MP4 (PyAV)
+      export/report.py      # CSV + PNG snapshots (PDF later)
+    ui/
+      main_window.py
+      player_widget.py      # QGraphicsView: video frame + overlay layer, zoom/pan
+      timeline.py           # Scrubber with markers, turn bands, metric sparkline
+      tools/                # One class per drawing tool
+      compare_view.py       # Two players, linked transport, sync offset, overlay mode
+      graphs_panel.py       # pyqtgraph metric plots, cursor synced to playhead
+      workers.py            # QThread/QRunnable for pose jobs, progress, cancel
+  tests/
+```
+
+Key design points:
+- **Time is the PTS, not frame_index/fps.** Phone video is often VFR, and fixed-fps maths makes split times wrong.
+  Build a per-clip timestamp table on import.
+- **All annotations live in video pixel coordinates** and map through the view transform, so zoom/pan/export stay correct.
+- **Pose is computed once in the background** and cached per clip (`keypoints[T,17,3]`, plus bbox/track id). The UI only reads the cache.
+- Undo/redo via `QUndoStack` from the first drawing tool onward.
+
+## Ski-specific metrics (2D, per frame and per turn)
+- Knee and hip flexion (left/right), ankle-knee-hip alignment
+- **Inclination**: line from the ankles' midpoint to the centre of mass vs. a vertical reference
+- **Angulation**: angle between the lower body (ankle→hip) and upper body (hip→shoulder) lines
+- Shoulder line vs. hip line (counter-rotation / separation) and shoulder tilt
+- Fore-aft: horizontal offset of the hips from the ankles, normalized by shank length
+- Stance width normalized by hip width
+- Turn segmentation: an edge change is where inclination crosses zero (hysteresis); markers can override it. Per-turn max/mean, time to max edge, turn duration.
+- **Vertical reference calibration**: the user draws a line along a gate pole or tree once per clip (or per segment if the camera tilts). All lean angles are measured against it.
+
+Caveat to show in the UI: these are 2D projected angles. They compare well for the same camera position across runs, not as absolute 3D values.
+
+## Milestones (each one gives a usable app)
+1. **M0 Setup**: git init, uv project, ruff/pytest, CI-free local scripts, an app window that opens a video.
+2. **M1 Player**: frame-accurate stepping, scrubbing, speed 0.05×–2×, J/K/L + arrow keys, zoom/pan, loop region, recent files.
+3. **M2 Drawing tools**: line, angle (3-point, live degrees), circle, arrow, freehand, text. Each is either shown for a time range or pinned to one frame. Styles, undo/redo, saved to the project.
+4. **M3 Markers & timing**: hotkeys for start/gate/finish/edge change, a splits table, run-vs-run delta table, turn rhythm, CSV export.
+5. **M4 Compare**: two-up view; sync two clips on any shared marker (e.g. gate 3); linked playback with an adjustable offset; overlay/onion-skin mode with opacity and a manual scale/offset alignment.
+6. **M5 Pose**: background job with a progress bar. The user clicks the skier on one frame to choose the track. Smoothing, a skeleton overlay toggle, angle graphs synced to the playhead, and a keypoint confidence check that greys out unreliable frames.
+7. **M6 Ski metrics**: vertical calibration tool, turn segmentation, per-turn stats panel, metric comparison between two runs in the compare view.
+8. **M7 Export & packaging**: annotated MP4 export (drawings plus skeleton), snapshot PNGs, CSV, a PyInstaller .exe with the ONNX models bundled.
+
+Later or optional: PDF coach reports, athlete database/history trends, ski detection for ski-angle estimates (needs a custom-trained model), a camera-pan stabilization option, and ghost overlay with automatic alignment.
+
+## Risks and mitigations
+- **Small or distant skier, motion blur, snow spray, white suits on snow**: top-down crop with upscaling, letting the user pick the target, gap interpolation and confidence masking. Test early on real clips (M5 spike can run in parallel with M1).
+- **Camera panning and zoom**: angles are measured within the frame, so they are fine. Overlay compare needs manual alignment first.
+- **Seek performance on long 4K clips**: LRU frame cache, a prefetch thread, an optional proxy transcode to 1080p on import.
+
+## Verification
+- Unit tests (pytest) for `core/`:
+  - decoder seek accuracy: seek to N, decode, compare with sequential decode N; includes a VFR test file
+  - timing maths on known timestamps
+  - metrics on synthetic keypoints with known angles
+  - turn segmentation on a synthetic sine-wave inclination
+  - project JSON round-trip
+- UI tests (pytest-qt): open a clip, step frames, draw an angle and check the stored value, save and reload the project.
+- Manual end-to-end with a reference set of 3–5 real training clips (phone 30/60/120 fps, side and front views): time a run against known gate timestamps, check that pose angles match manually drawn angles within a few degrees, export an annotated MP4 and play it in VLC.
+- Before M5, run a pose spike script on the reference clips to confirm that rtmlib detection quality and speed are acceptable on the coach's machine.
