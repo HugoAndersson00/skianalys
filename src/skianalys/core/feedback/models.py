@@ -8,11 +8,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SCHEMA_VERSION = 1
-ANALYSIS_VERSION = "3"
-PROMPT_VERSION = "2"
+ANALYSIS_VERSION = "4"
+PROMPT_VERSION = "3"
 DEFAULT_MODEL = "gpt-6-astra"
 View = Literal["front_rear", "side", "mixed"]
 Assessment = Literal["Supported", "Tentative", "Not assessable"]
+Confidence = Literal["high", "medium", "low"]
+Kind = Literal["strength", "improvement"]
 
 
 class Record(BaseModel):
@@ -92,11 +94,16 @@ class EvidenceReference(Record):
 
 
 class VisualFinding(Record):
-    """The model reports observations, never invented measurements or citations."""
+    """The model coaches from what it sees, never from invented measurements or citations."""
 
     knowledge_id: str = Field(min_length=1, max_length=80)
-    pattern: Literal["limited", "excessive", "inconsistent", "coordinated"]
+    kind: Kind
+    confidence: Confidence
+    title: str = Field(min_length=4, max_length=90)
     observation: str = Field(min_length=12, max_length=700)
+    why_it_matters: str = Field(min_length=12, max_length=400)
+    cue: str = Field(min_length=4, max_length=160)
+    drill: str = Field(min_length=12, max_length=400)
     view: View
     skis_visible: bool
     references: list[EvidenceReference] = Field(min_length=1, max_length=8)
@@ -110,10 +117,12 @@ class VisualBatch(Record):
 class FeedbackFinding(Record):
     id: str
     knowledge_id: str
-    pattern: str
-    kind: Literal["strength", "improvement"]
+    pattern: str = ""  # reports before PROMPT_VERSION 3
+    kind: Kind
+    confidence: Confidence = "medium"
     title: str
     observation: str
+    why_it_matters: str = ""
     explanation: str
     cue: str
     drill: str
@@ -121,6 +130,21 @@ class FeedbackFinding(Record):
     limitations: list[str]
     references: list[EvidenceReference]
     source_ids: list[str]
+
+
+class CoachPriority(Record):
+    finding_id: str = Field(min_length=1, max_length=40)
+    reason: str = Field(min_length=12, max_length=400)
+    focus_cue: str = Field(min_length=4, max_length=160)
+
+
+class CoachSummary(Record):
+    """Whole-run synthesis written from the validated findings only."""
+
+    overall: str = Field(min_length=20, max_length=900)
+    priorities: list[CoachPriority] = Field(max_length=3)
+    strength_ids: list[str] = Field(max_length=3)
+    next_run_plan: list[str] = Field(max_length=3)
 
 
 class FeedbackReport(Record):
@@ -136,6 +160,7 @@ class FeedbackReport(Record):
     findings: list[FeedbackFinding] = Field(default_factory=list)
     priority_ids: list[str] = Field(default_factory=list, max_length=3)
     strength_ids: list[str] = Field(default_factory=list, max_length=3)
+    summary: CoachSummary | None = None
     completed_batches: int = 0
     total_batches: int = 0
     input_tokens: int = 0
@@ -152,6 +177,15 @@ class FeedbackReport(Record):
             raise ValueError("Duplicate report identifiers.")
         if not set(self.priority_ids + self.strength_ids) <= ids:
             raise ValueError("Summary references a missing finding.")
+        if (
+            self.summary
+            and not {
+                *(p.finding_id for p in self.summary.priorities),
+                *self.summary.strength_ids,
+            }
+            <= ids
+        ):
+            raise ValueError("Coach summary references a missing finding.")
         for finding in self.findings:
             if not finding.references:
                 raise ValueError("A finding must cite evidence.")

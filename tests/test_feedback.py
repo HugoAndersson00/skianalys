@@ -27,6 +27,8 @@ from skianalys.core.feedback.analysis import (
 from skianalys.core.feedback.knowledge import catalogue, entries, sources
 from skianalys.core.feedback.models import (
     DEFAULT_MODEL,
+    CoachPriority,
+    CoachSummary,
     EvidenceReference,
     FeedbackContext,
     FeedbackReport,
@@ -42,7 +44,12 @@ from skianalys.core.feedback.provider import (
     jpeg_data_url,
 )
 from skianalys.core.feedback.storage import feedback_path, load_feedback, save_feedback
-from skianalys.core.feedback.validation import select_priorities, validate_findings
+from skianalys.core.feedback.validation import (
+    merge_findings,
+    select_priorities,
+    validate_findings,
+    validate_summary,
+)
 from skianalys.core.markers import Marker
 from skianalys.core.pose.skeleton import BODY_CORE, L_KNEE
 from skianalys.core.pose.track import DETECTED, PoseTrack
@@ -84,8 +91,13 @@ def visual(report, **changes):
     ]
     payload = dict(
         knowledge_id="transition",
-        pattern="inconsistent",
+        kind="improvement",
+        confidence="high",
+        title="Abrupt rise between turns",
         observation="The torso rises and the legs extend abruptly between these marked turns.",
+        why_it_matters="Rising abruptly unweights the skis late and delays the next edge change.",
+        cue="Flow low into the next turn.",
+        drill="Linked medium turns keeping the head at the same height through transitions.",
         view="front_rear",
         skis_visible=True,
         references=refs,
@@ -230,25 +242,53 @@ def test_validate_and_rank_repeated_observations(report):
     assert accepted[0].source_ids == entries()["transition"]["sources"]
 
 
-def test_discipline_and_pattern_change_the_coaching_interpretation(report):
-    request = VisualBatch(
-        findings=[visual(report, knowledge_id="leg_coordination", pattern="limited")]
-    )
+def test_model_advice_is_kept_and_research_context_follows_discipline(report):
+    request = VisualBatch(findings=[visual(report, knowledge_id="leg_coordination")])
     eligible = {s.id for s in report.evidence}
     gs, _ = validate_findings(request, report, eligible)
     report.context.discipline = "SL"
     sl, _ = validate_findings(request, report, eligible)
     assert "GS often" in gs[0].explanation
     assert "SL commonly" in sl[0].explanation
-    assert "inside leg to shorten" in sl[0].cue
+    assert sl[0].title == "Abrupt rise between turns"
+    assert sl[0].cue == "Flow low into the next turn."
+    assert sl[0].why_it_matters.startswith("Rising abruptly")
+
+
+def test_coaching_language_is_not_mistaken_for_measurement(report):
+    finding = visual(
+        report,
+        knowledge_id="outside_ski",
+        kind="strength",
+        observation="A clear strength: you pressure the outside ski early and build edge angle "
+        "before the gate in turn 2 and turn 3.",
+        cue="Keep standing on the outside ski as the forces build.",
+    )
+    accepted, rejected = validate_findings(
+        VisualBatch(findings=[finding]), report, {s.id for s in report.evidence}
+    )
+    assert accepted and not rejected
+    assert accepted[0].kind == "strength"
+
+
+def test_confidence_controls_the_evidence_label(report):
+    accepted, _ = validate_findings(
+        VisualBatch(findings=[visual(report, confidence="medium")]),
+        report,
+        {s.id for s in report.evidence},
+    )
+    assert accepted[0].assessment == "Tentative"
 
 
 @pytest.mark.parametrize(
     "change",
     [
         {"knowledge_id": "fabricated-paper"},
-        {"observation": "The skier applies pressure unevenly on the outside ski."},
+        {"observation": "The skier risks an ACL tear with this knee position."},
         {"observation": "The knee reaches 87 degrees during the turn."},
+        {"why_it_matters": "This costs about 0.3 s per gate over the whole run."},
+        {"cue": "Push with 300 N more on the outside ski."},
+        {"drill": "Lean the body 15° further inside on every turn."},
         {"view": "side"},
         {"references": [EvidenceReference(segment_id="missing", frames=[2])]},
         {"references": [EvidenceReference(segment_id="segment-1", frames=[500])]},
@@ -301,13 +341,126 @@ def test_mixed_views_and_visual_leg_roles_remain_tentative(report):
 
 
 def test_overlapping_windows_do_not_establish_recurrence(report):
+    report.findings, _ = validate_findings(
+        VisualBatch(findings=[visual(report)]), report, {s.id for s in report.evidence}
+    )
+    for previous, span in zip(report.evidence, report.evidence[1:], strict=False):
+        span.boundary = "window"
+        span.start_frame = previous.end_frame - 5
+    select_priorities(report)
+    assert report.priority_ids == []
+
+
+def test_separate_windows_count_as_repeated_evidence(report):
     for span in report.evidence:
         span.boundary = "window"
     report.findings, _ = validate_findings(
         VisualBatch(findings=[visual(report)]), report, {s.id for s in report.evidence}
     )
     select_priorities(report)
-    assert report.priority_ids == []
+    assert report.priority_ids == [report.findings[0].id]
+
+
+def test_later_batches_merge_into_one_finding_per_topic(report):
+    eligible = {s.id for s in report.evidence}
+
+    def batch(*findings):
+        return validate_findings(VisualBatch(findings=list(findings)), report, eligible)[0]
+
+    def refs(*spans):
+        return [EvidenceReference(segment_id=s.id, frames=s.sample_frames[2:4]) for s in spans]
+
+    first, second, third, fourth = report.evidence
+    earlier = batch(visual(report, confidence="medium", references=refs(first, second)))
+    later = batch(
+        visual(report, title="Rise breaks the rhythm", references=refs(third, fourth)),
+        visual(report, kind="strength", title="Calm upper body", references=refs(third)),
+        visual(report, title="A second, separate rise", references=refs(fourth)),
+    )
+    merged = merge_findings(earlier, later)
+    assert len(merged) == 3
+    rise = merged[0]
+    assert rise.id == earlier[0].id and rise.title == "Rise breaks the rhythm"
+    assert [r.segment_id for r in rise.references] == [s.id for s in report.evidence]
+    assert rise.assessment == "Tentative"
+    assert {f.title for f in merged[1:]} == {"Calm upper body", "A second, separate rise"}
+    assert merge_findings(merged, later[:1]) == merged
+    assert len(merge_findings([], later)) == 3
+
+
+def coached(report):
+    batch = VisualBatch(
+        findings=[
+            visual(report),
+            visual(
+                report,
+                knowledge_id="hands_poles",
+                kind="strength",
+                title="Quiet, forward hands",
+                observation="Both hands stay forward and in view through every transition.",
+            ),
+        ]
+    )
+    report.findings, _ = validate_findings(batch, report, {s.id for s in report.evidence})
+    report.status = "complete"
+    return report.findings
+
+
+def test_summary_keeps_only_real_findings_of_the_right_kind(report):
+    fault, strength = coached(report)
+    summary = CoachSummary(
+        overall="You ski with quiet hands, but your transitions interrupt the flow of the run.",
+        priorities=[
+            CoachPriority(finding_id=fault.id, reason="It shapes every turn.", focus_cue="Flow"),
+            CoachPriority(finding_id="invented", reason="Not a finding at all.", focus_cue="Nope"),
+            CoachPriority(finding_id=strength.id, reason="A strength, no fault.", focus_cue="Nope"),
+        ],
+        strength_ids=[strength.id, fault.id, "invented"],
+        next_run_plan=["Flow low through the first three gates.", "Gain 2 m of height."],
+    )
+    checked = validate_summary(summary, report)
+    assert [p.finding_id for p in checked.priorities] == [fault.id]
+    assert checked.strength_ids == [strength.id]
+    assert checked.next_run_plan == ["Flow low through the first three gates."]
+    assert (
+        validate_summary(
+            summary.model_copy(update={"overall": "You lose 0.4 s in every transition here."}),
+            report,
+        )
+        is None
+    )
+    report.summary = checked
+    select_priorities(report)
+    assert report.priority_ids == [fault.id] and report.strength_ids == [strength.id]
+    FeedbackReport.model_validate(report.model_dump())
+
+
+def test_overview_leads_with_the_coach_summary(report):
+    fault, strength = coached(report)
+    report.summary = CoachSummary(
+        overall="You ski with quiet hands, but your transitions interrupt the flow of the run.",
+        priorities=[
+            CoachPriority(finding_id=fault.id, reason="It shapes every turn.", focus_cue="Flow low")
+        ],
+        strength_ids=[strength.id],
+        next_run_plan=["Flow low through the first gates."],
+    )
+    html = overview_html(report)
+    assert html.index("Coach's summary") < html.index("Work on first") < html.index("Strengths")
+    assert "1. Abrupt rise between turns" in html and "Flow low" in html
+    assert "Plan for your next run" in html and "Quiet, forward hands" in html
+
+
+def test_report_from_before_the_coach_prompt_still_loads(report):
+    fault, _ = coached(report)
+    payload = report.model_dump()
+    for finding in payload["findings"]:
+        del finding["why_it_matters"], finding["confidence"]
+        finding["pattern"] = "inconsistent"
+    del payload["summary"]
+    old = FeedbackReport.model_validate(payload)
+    assert old.findings[0].confidence == "medium"
+    assert "Why it matters" in overview_html(old)
 
 
 def test_save_roundtrip_and_corrupt_or_newer_files_preserved(inputs, report):
@@ -350,6 +503,61 @@ def test_request_estimate_matches_send_plan(report):
     assert "depends" in request_estimate(report, "custom-vision-model")[2]
 
 
+def completed_response(text):
+    return httpx.Response(
+        200,
+        json={
+            "id": "resp_test",
+            "object": "response",
+            "created_at": 1,
+            "status": "completed",
+            "model": DEFAULT_MODEL,
+            "output": [
+                {
+                    "id": "msg_test",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": text, "annotations": []}],
+                }
+            ],
+            "usage": {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
+        },
+    )
+
+
+def test_summary_request_sends_findings_as_text_only(monkeypatch, report):
+    fault, _ = coached(report)
+    result = CoachSummary(
+        overall="You ski with quiet hands, but your transitions interrupt the flow of the run.",
+        priorities=[
+            CoachPriority(finding_id=fault.id, reason="It shapes every turn.", focus_cue="Flow low")
+        ],
+        strength_ids=[],
+        next_run_plan=[],
+    )
+    requests = []
+
+    def handle(request):
+        requests.append(json.loads(request.content))
+        return completed_response(result.model_dump_json())
+
+    monkeypatch.setattr(
+        "openai.AsyncOpenAI",
+        lambda **kwargs: AsyncOpenAI(
+            **kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        ),
+    )
+    parsed, model, usage = asyncio.run(OpenAIProvider("test-key", DEFAULT_MODEL).summarise(report))
+    assert parsed == result and usage == (100, 50)
+    (payload,) = requests
+    assert payload["text"]["format"]["name"] == "CoachSummary"
+    assert payload["store"] is False
+    content = payload["input"][0]["content"]
+    assert [part["type"] for part in content] == ["input_text"]
+    assert fault.id in content[0]["text"] and "Private athlete" not in content[0]["text"]
+
+
 def test_real_sdk_request_and_structured_response_are_valid_without_network(monkeypatch, report):
     requests = []
     result = VisualBatch(findings=[visual(report)])
@@ -360,32 +568,7 @@ def test_real_sdk_request_and_structured_response_are_valid_without_network(monk
         assert payload["store"] is False
         assert "Private athlete" not in request.content.decode()
         assert payload["text"]["format"]["type"] == "json_schema"
-        return httpx.Response(
-            200,
-            json={
-                "id": "resp_test",
-                "object": "response",
-                "created_at": 1,
-                "status": "completed",
-                "model": DEFAULT_MODEL,
-                "output": [
-                    {
-                        "id": "msg_test",
-                        "type": "message",
-                        "role": "assistant",
-                        "status": "completed",
-                        "content": [
-                            {
-                                "type": "output_text",
-                                "text": result.model_dump_json(),
-                                "annotations": [],
-                            }
-                        ],
-                    }
-                ],
-                "usage": {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
-            },
-        )
+        return completed_response(result.model_dump_json())
 
     def client(**kwargs):
         assert kwargs["max_retries"] == 0
@@ -432,14 +615,14 @@ def test_rendering_escapes_model_prose_and_displays_complete_explanations(report
     assert "Missing evidence is not a technical fault" in evidence_html(report)
 
 
-def test_mixed_view_coordination_survives_but_alignment_does_not(report):
+def test_mixed_view_coaching_survives_but_side_comparison_does_not(report):
     report.context.view = "mixed"
     diagnostics = {}
     accepted, rejected = validate_findings(
         VisualBatch(
             findings=[
                 visual(report, view="mixed"),
-                visual(report, view="mixed", knowledge_id="lateral_alignment"),
+                visual(report, view="mixed", knowledge_id="asymmetry"),
             ]
         ),
         report,

@@ -10,6 +10,8 @@ from test_feedback import make_track
 from skianalys.core.feedback.analysis import make_report
 from skianalys.core.feedback.models import (
     DEFAULT_MODEL,
+    CoachPriority,
+    CoachSummary,
     EvidenceReference,
     FeedbackContext,
     SavedFeedback,
@@ -50,7 +52,7 @@ def marked_preview(window):
 class Provider:
     """One result per supplied batch, using only frames the adapter was given."""
 
-    calls = 0
+    calls = summaries = 0
 
     async def analyse(self, report, segments, frames):
         self.calls += 1
@@ -63,11 +65,16 @@ class Provider:
                 findings=[
                     VisualFinding(
                         knowledge_id="transition",
-                        pattern="inconsistent",
+                        kind="improvement",
+                        confidence="high",
+                        title="Abrupt rise between turns",
                         observation=(
                             "The torso rises abruptly while the legs extend "
                             "between the marked turns."
                         ),
+                        why_it_matters="Rising abruptly delays the next edge change.",
+                        cue="Flow low into the next turn.",
+                        drill="Linked medium turns keeping the head at one height.",
                         view="front_rear",
                         skis_visible=True,
                         limitations=[],
@@ -81,6 +88,21 @@ class Provider:
             DEFAULT_MODEL,
             (120, 80),
         )
+
+    async def summarise(self, report):
+        self.summaries += 1
+        fault = report.findings[0]
+        summary = CoachSummary(
+            overall="You rise abruptly between turns, which breaks the rhythm of the run.",
+            priorities=[
+                CoachPriority(
+                    finding_id=fault.id, reason="It affects every turn.", focus_cue="Flow low"
+                )
+            ],
+            strength_ids=[],
+            next_run_plan=["Flow low through the first gates."],
+        )
+        return summary, DEFAULT_MODEL, (40, 30)
 
 
 def test_menu_toolbar_and_local_evidence_without_upload(window):
@@ -115,7 +137,9 @@ def test_ai_result_saved_and_not_overwritten_by_local_evidence(qtbot, window, mo
     p.start_analysis()
     qtbot.waitUntil(lambda: p.job is None, timeout=10000)
     assert p.report.status == "complete" and p.report.priority_ids
-    assert mock.calls == 1
+    assert mock.calls == 1 and mock.summaries == 1
+    assert "Coach's summary" in p.overview.toPlainText()
+    assert "Plan for your next run" in p.overview.toPlainText()
     saved = load_feedback(window.document.video_path)
     assert saved.report.status == "complete"
     assert "test-session-key" not in feedback_path(window.document.video_path).read_text()
@@ -267,7 +291,39 @@ def test_retry_resumes_completed_batches_without_repeating_requests(qtbot, windo
     with qtbot.waitSignal(job.finished, timeout=10000):
         job.start()
     assert provider.calls == job.report.total_batches - 1
-    assert job.report.status == "complete"
+    assert provider.summaries == 1
+    assert job.report.status == "complete" and job.report.summary
+    # The same pattern seen in two batches is one finding citing both.
+    assert len(job.report.findings) == 1
+    assert len(job.report.findings[0].references) > 4
+
+
+def test_failed_summary_keeps_findings_and_retry_only_summarises(qtbot, window):
+    track, report = worker_report(window)
+
+    class NoSummary(Provider):
+        async def summarise(self, report):
+            raise OSError("test failure, no real network")
+
+    job = FeedbackJob(
+        window.document.video_path, track, report, "test-key", DEFAULT_MODEL, provider=NoSummary()
+    )
+    updates, failures = [], []
+    job.updated.connect(updates.append)
+    job.failed.connect(failures.append)
+    with qtbot.waitSignal(job.finished, timeout=10000):
+        job.start()
+    partial = updates[-1]
+    assert failures and partial.status == "partial" and partial.summary is None
+    assert partial.completed_batches == partial.total_batches and partial.findings
+    provider = Provider()
+    job = FeedbackJob(
+        window.document.video_path, track, partial, "test-key", DEFAULT_MODEL, provider=provider
+    )
+    with qtbot.waitSignal(job.finished, timeout=10000):
+        job.start()
+    assert provider.calls == 0 and provider.summaries == 1
+    assert job.report.status == "complete" and job.report.summary
 
 
 def test_newer_report_does_not_damage_existing_clip_sidecar(window):

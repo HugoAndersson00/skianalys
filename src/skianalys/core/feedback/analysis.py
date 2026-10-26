@@ -42,6 +42,8 @@ from skianalys.core.pose.track import PoseTrack
 SAMPLES_PER_SEGMENT = 12
 BATCH_SIZE = 4
 MAX_OUTPUT_TOKENS = 8000
+MAX_SUMMARY_TOKENS = 3000
+SUMMARY_INPUT_TOKENS = 4000
 MAX_IMAGES_PER_BATCH = BATCH_SIZE * (SAMPLES_PER_SEGMENT + 1)
 
 
@@ -323,13 +325,17 @@ def request_estimate(report: FeedbackReport, model: str) -> tuple[int, int, str]
     segments = cloud_segments(report)
     images = sum(len(e.sample_frames) + 1 for e in segments)
     batches = (len(segments) + BATCH_SIZE - 1) // BATCH_SIZE
-    # 768px max crops and 1280px context, high detail, plus a generous text allowance.
+    # 768px max crops and 1280px context, high detail, plus a generous text allowance,
+    # and one text-only coach summary after the image batches.
     # An estimate, not a billing cap. Unlisted model prices are never guessed.
     prices = {"gpt-6-astra": (10, 50), "gpt-6-luna": (0.10, 0.50)}
     if model in prices:
         input_price, output_price = prices[model]
+        summary = (SUMMARY_INPUT_TOKENS * input_price + MAX_SUMMARY_TOKENS * output_price) * (
+            batches > 0
+        )
         estimate = (
-            images * 1200 * input_price + batches * MAX_OUTPUT_TOKENS * output_price
+            images * 1200 * input_price + batches * MAX_OUTPUT_TOKENS * output_price + summary
         ) / 1_000_000
         cost = f"about USD {estimate:.2f} (estimate, includes maximum output allowance)"
     else:

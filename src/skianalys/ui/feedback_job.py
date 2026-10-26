@@ -16,7 +16,12 @@ from skianalys.core.feedback.provider import (
     friendly_error,
     jpeg_data_url,
 )
-from skianalys.core.feedback.validation import select_priorities, validate_findings
+from skianalys.core.feedback.validation import (
+    merge_findings,
+    select_priorities,
+    validate_findings,
+    validate_summary,
+)
 from skianalys.core.video import VideoDecoder
 
 
@@ -104,15 +109,27 @@ class FeedbackJob(QThread):
                 findings, rejected = validate_findings(
                     visual, self.report, {s.id for s in batch}, self.report.rejection_reasons,
                 )
-                existing = {f.id for f in self.report.findings}
-                self.report.findings.extend(f for f in findings if f.id not in existing)
+                self.report.findings = merge_findings(self.report.findings, findings)
                 self.report.model = model
                 self.report.input_tokens += usage[0]
                 self.report.output_tokens += usage[1]
                 self.report.rejected_findings += rejected
                 self.report.completed_batches = number
-                self.report.status = "partial" if number < len(batches) else "complete"
+                # Stays partial until the coach summary exists, so a retry resumes there.
+                last = number == len(batches)
+                self.report.status = "complete" if last and not self.report.findings else "partial"
                 select_priorities(self.report)
                 self.updated.emit(self.report.model_copy(deep=True))
                 self.progress.emit("Analysis complete", number, len(batches))
+        if self.report.findings and self.report.summary is None:
+            self.check_cancelled()
+            self.progress.emit("Writing the coach's summary", len(batches), len(batches))
+            summary, model, usage = await self.provider.summarise(self.report)
+            self.check_cancelled()
+            self.report.summary = validate_summary(summary, self.report)
+            self.report.model = model
+            self.report.input_tokens += usage[0]
+            self.report.output_tokens += usage[1]
+        self.report.status = "complete"
+        select_priorities(self.report)
         self.succeeded.emit(self.report.model_copy(deep=True))

@@ -27,6 +27,23 @@ def reference_links(report, finding):
     return " &middot; ".join(links)
 
 
+def _watch_links(report, finding):
+    first = finding.references[0]
+    segment = next(s for s in report.evidence if s.id == first.segment_id)
+    return (
+        f'<p><a href="loop:{segment.start_frame}:{segment.end_frame}">'
+        f"Watch {segment.start_time:.1f}–{segment.end_time:.1f} s</a> &nbsp; "
+        f'<a href="finding:{finding.id}">Explanation &amp; evidence</a></p>'
+    )
+
+
+def _label(finding):
+    if finding.kind == "strength":
+        return f"Strength · {finding.confidence} confidence"
+    focus = "Possible focus" if finding.assessment == "Tentative" else "Focus"
+    return f"{focus} · {finding.confidence} confidence"
+
+
 def finding_html(report, finding, compact=False):
     paper = sources()
     citations = " &middot; ".join(
@@ -35,35 +52,80 @@ def finding_html(report, finding, compact=False):
         if key in paper
     )
     limitations = "".join(f"<li>{escape(reason)}</li>" for reason in finding.limitations)
-    first = finding.references[0]
-    segment = next(s for s in report.evidence if s.id == first.segment_id)
+    # Reports from before the coach prompt have no model-written reason.
+    why = finding.why_it_matters or finding.explanation
     if compact:
-        label = "Possible focus" if finding.assessment == "Tentative" else "Focus"
-        if finding.kind == "strength":
-            label = "Strength to keep"
         return (
-            f"<h3>{escape(finding.title)}</h3><small>{label}</small>"
+            f"<h3>{escape(finding.title)}</h3><small>{_label(finding)}</small>"
             + _paragraph(finding.observation)
+            + "<b>Why it matters</b>"
+            + _paragraph(why)
             + "<b>Try next run</b>"
             + _paragraph(finding.cue)
-            + f'<p><a href="loop:{segment.start_frame}:{segment.end_frame}">'
-            f"Watch {segment.start_time:.1f}–{segment.end_time:.1f} s</a> &nbsp; "
-            f'<a href="finding:{finding.id}">Explanation &amp; evidence</a></p>'
+            + _watch_links(report, finding)
         )
+    first = finding.references[0]
+    segment = next(s for s in report.evidence if s.id == first.segment_id)
     return (
         f"<h3>{escape(finding.title)} &middot; {finding.assessment}</h3>"
+        f"<small>{_label(finding)}</small>"
         + _paragraph(finding.observation)
         + "<b>Why it matters</b>"
-        + _paragraph(finding.explanation)
-        + "<b>Coaching cue to test</b>"
+        + _paragraph(why)
+        + "<b>Try next run</b>"
         + _paragraph(finding.cue)
-        + "<b>Practice with your coach</b>"
+        + "<b>Drill</b>"
         + _paragraph(finding.drill)
         + f"<p>{reference_links(report, finding)} &middot; "
         f'<a href="loop:{segment.start_frame}:{segment.end_frame}">Replay sequence</a></p>'
         + (f"<ul>{limitations}</ul>" if limitations else "")
-        + f"<p><small>Research: {citations}</small></p>"
+        + ("<b>Background</b>" + _paragraph(finding.explanation) if finding.why_it_matters else "")
+        + "<p><small>"
+        + (f"Research: {citations}" if citations else "Basis: coaching practice")
+        + "</small></p>"
     )
+
+
+def summary_html(report):
+    """The coach's whole-run read, then priorities in the order to work on them."""
+    summary = report.summary
+    by_id = {f.id: f for f in report.findings}
+    html = "<h3>Coach's summary</h3>" + _paragraph(summary.overall)
+    if summary.priorities:
+        html += "<h3>Work on first</h3>"
+        for number, item in enumerate(summary.priorities, 1):
+            finding = by_id[item.finding_id]
+            html += (
+                f"<h3>{number}. {escape(finding.title)}</h3><small>{_label(finding)}</small>"
+                + _paragraph(finding.observation)
+                + "<b>Why first</b>"
+                + _paragraph(item.reason)
+                + "<b>Focus next run</b>"
+                + _paragraph(item.focus_cue)
+                + "<b>Drill</b>"
+                + _paragraph(finding.drill)
+                + _watch_links(report, finding)
+            )
+    if summary.strength_ids:
+        html += "<h3>Strengths to keep</h3>"
+        for key in summary.strength_ids:
+            finding = by_id[key]
+            html += (
+                f"<p><b>{escape(finding.title)}</b> &middot; "
+                f"{escape(finding.observation)}</p>" + _watch_links(report, finding)
+            )
+    if summary.next_run_plan:
+        html += (
+            "<h3>Plan for your next run</h3><ol>"
+            + "".join(f"<li>{escape(step)}</li>" for step in summary.next_run_plan)
+            + "</ol>"
+        )
+    shown = {p.finding_id for p in summary.priorities} | set(summary.strength_ids)
+    others = [f for f in report.findings if f.id not in shown]
+    if others:
+        html += "<h3>More observations</h3>"
+        html += "".join(finding_html(report, f, compact=True) for f in others[:4])
+    return html
 
 
 def local_review_html(report):
@@ -217,6 +279,13 @@ def overview_html(report, outdated=False, error="", busy=False):
         f"{len(report.findings)} observations linked to your video. "
         "These are coaching suggestions to review, not a technique score."
     )
+    if report.summary is not None:
+        return (
+            html
+            + summary_html(report)
+            + "<p><small>All observations, measurements and sources are in Moments and Details. "
+            "Independent coach validation is pending.</small></p>"
+        )
     by_id = {f.id: f for f in report.findings}
     # Single observations are useful even without three independently established turns.
     improvements = [by_id[key] for key in report.priority_ids]
@@ -229,7 +298,7 @@ def overview_html(report, outdated=False, error="", busy=False):
     ):
         selected, groups = [], set()
         for finding in choices:
-            group = (finding.knowledge_id, finding.pattern)
+            group = (finding.knowledge_id, finding.pattern, finding.title)
             if group not in groups:
                 selected.append(finding)
                 groups.add(group)
@@ -309,6 +378,10 @@ def research_html():
         for discipline, note in entry.get("discipline_notes", {}).items():
             html += f"<b>{discipline}</b>" + _paragraph(note)
         html += "<b>Counterexamples and limits</b>" + _paragraph(entry["counterexamples"])
+        if not entry["sources"]:
+            html += _paragraph(
+                "Basis: established coaching practice; no specific study is cited for this topic."
+            )
     html += "<h2>Research dossier</h2>"
     for source in data["sources"]:
         html += (

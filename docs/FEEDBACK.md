@@ -31,11 +31,17 @@ The main research-to-feature mappings are:
 | [Zwoelfer et al., 2023](https://pubmed.ncbi.nlm.nih.gov/41868559/) and [Ostrek et al., 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6806076/) | Need for visibility checks and system-specific validation | Published accuracy automatically applies to RTMPose |
 | [Debertin et al., 2026](https://pubmed.ncbi.nlm.nih.gov/42493866/) | A whole-body organisation of technique dimensions | Instructor movement patterns are GS/SL racing norms |
 
-The cue and drill attached to each catalogue entry are explicitly **coaching
-interpretations**, not interventions validated by these papers. They are phrased as
-experiments to review with a coach. Small samples, predominantly elite populations,
-historic equipment, course differences and associations rather than causation limit
-generalisation. No universal angle thresholds or composite technique score are used.
+The catalogue also has topics a coach looks at first: hands and pole plant, upper/lower
+body separation, edge engagement at the top of the turn, stance width, balance on the
+outside ski and SL gate clearing. Where a study applies it is cited. Otherwise the entry
+is marked `"basis": "coaching practice"`, and the app says so instead of citing a paper.
+
+Each finding's title, reason, cue and drill are written by the model for the skier in the
+video. They are **coaching interpretations**, not interventions validated by these
+papers. The catalogue's own cue and drill are used only when the model leaves one out.
+Small samples, predominantly elite populations, historic equipment, course differences
+and associations rather than causation limit generalisation. No universal angle
+thresholds or composite technique score are used.
 
 ## Evidence and interpretation
 
@@ -67,25 +73,39 @@ eligible local evidence, curated knowledge entries and selected images.
   cannot upgrade the evidence to Supported. Split a clip into clearer ranges for more
   controlled analysis. This version does not reconstruct 3D motion or auto-calibrate
   the slope, camera or ski edges.
-- Model observations require applicable knowledge entries and references to frames
-  actually sampled in their batch. Measurement IDs must exist. Numerical prose and
-  unmeasured force/pressure/medical claims are rejected. Explanations, citations and
-  cues come from the local catalogue. These checks constrain output but cannot prove
-  the truth of a visual observation.
-- Inside/outside-leg interpretations stay Tentative. Rhythm findings require manual
+- The model is prompted as a race coach. It works through a GS or SL checklist and returns
+  the two to five findings that matter most. Each finding has a kind (strength or
+  improvement), a confidence (high, medium or low), a specific title, the observation,
+  why it matters, a cue for the next run and a drill.
+- Findings require an applicable knowledge entry and references to frames actually
+  sampled in their batch. Measurement IDs must exist. All of the model's prose is
+  rejected if it contains a quantity with a unit (degrees, percent, speed, seconds,
+  distance, newtons, kilograms), injury or medical terms, 3D claims or centre of mass.
+  Ordinary coaching language such as "pressure the outside ski" or "more edge angle"
+  is accepted. Research explanations and citations come from the local catalogue.
+  These checks constrain output but cannot prove the truth of a visual observation.
+- A finding is Supported only when the model's confidence is high and every referenced
+  sequence has Supported body evidence. Otherwise it is Tentative. Inside/outside-leg
+  interpretations and mixed views stay Tentative. Rhythm findings require manual
   turn boundaries. Gate-line observations require marked gates and visible skis.
-  Asymmetry requires explicit comparable-turn confirmation and multiple complete
-  turns on both screen sides; projection still limits interpretation.
-- Repeated priorities need at least three distinct complete turns. Overlapping time
-  windows do not count as independent turns. Rank by evidence quality, recurrence
-  and catalogue priority, with at most three priorities. Individual incidents remain
-  visible without being promoted to a repeated problem.
+  Asymmetry requires a fixed view, explicit comparable-turn confirmation and multiple
+  complete turns on both screen sides.
+- Batches cover different segments of one run, so a later batch's finding with the same
+  topic and kind as an earlier one is merged into it: one finding citing both, keeping
+  the earlier ID and the higher-confidence description. Supported only if both were.
+- After the image batches, one text-only request writes the coach's summary from the
+  accepted findings: an overall read, up to three priorities in the order to work on
+  them, strengths and a plan for the next run. It may cite only accepted finding IDs of
+  the right kind; summary text with invented quantities is dropped.
+- Without a summary, priorities fall back to findings repeated in at least three
+  non-overlapping sequences, ranked by evidence quality, recurrence and catalogue
+  priority. Overlapping time windows count once.
 
 ## Cloud, cancellation and saved data
 
 The OpenAI adapter uses `responses.create`, a strict JSON schema derived from Pydantic, no tools,
 `store=false`, medium reasoning for supported GPT models, an 8,000-token output limit
-and no automatic retries. Incomplete responses are checked before JSON parsing and
+per image batch (3,000 for the summary) and no automatic retries. Incomplete responses are checked before JSON parsing and
 produce a persistent, actionable error. Default model:
 `gpt-6-astra`; a different accessible vision model can be entered in settings. Model
 availability and cost depend on the user's account. See the official [vision guide](https://developers.openai.com/api/docs/guides/images-vision),
@@ -97,11 +117,12 @@ samples per sequence plus a wider context image. Samples are padded skier crops 
 to at most 768 pixels on the long side; context images are at most 1280 pixels. Small
 originals are not enlarged for analysis. JPEGs contain no source filenames or metadata.
 Audio, run identity metadata and Garmin readings are not sent. Images and voluntarily
-entered context can themselves reveal a person or location.
+entered context can themselves reveal a person or location. The final summary request
+sends only the discipline, course notes and accepted findings as text.
 
 The displayed estimate uses the default model's documented USD 10/M input and USD 50/M
 output rates, or Luna USD 0.10/M input and USD 0.50/M output, checked on 26 October 2026, a generous image/text allowance, and maximum
-output allocation. It is an estimate, not a spending cap; actual image tokens, reasoning,
+output allocation, including the summary request. It is an estimate, not a spending cap; actual image tokens, reasoning,
 caching and future prices can differ. Custom-model rates are not guessed. Token usage
 and the actual returned model are recorded in reports. Responses are not intentionally
 persisted at the provider, but abuse monitoring and other documented exceptions can
@@ -109,8 +130,9 @@ retain content. There is no claim of zero data retention.
 
 The cancellable async request runs inside a QThread. Cancellation interrupts pending
 HTTP work and prevents subsequent batches; already submitted requests may incur costs.
-Each completed batch is checkpointed. Retry unchanged inputs resumes a partial report
-without requesting completed batches again. Changing inputs discards eligibility for
+Each completed batch is checkpointed. A report stays partial until its summary exists.
+Retry unchanged inputs resumes a partial report without requesting completed batches
+again; when only the summary failed, the retry sends just the summary request. Changing inputs discards eligibility for
 that checkpoint and marks the previous report outdated. A previous completed report
 is kept separately from a partial attempt. No API call is made when opening a report,
 changing context, viewing evidence or running tests.
