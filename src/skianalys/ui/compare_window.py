@@ -30,6 +30,7 @@ from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
 from skianalys.core.video.motion import MIN_QUALITY
 from skianalys.ui.follow_cam import FollowCam
+from skianalys.ui.icons import icon_button, set_icon
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
 from skianalys.ui.pose_view import PoseOverlay, SkiPathOverlay
@@ -266,8 +267,18 @@ class CompareWindow(QMainWindow):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def _build_transport(self) -> None:
-        self.play_button = QPushButton("Play")
-        self.play_button.clicked.connect(self.pair.toggle)
+        pair = self.pair
+        self.play_button = icon_button("play", "Play", "Play / pause both (Space)", pair.toggle)
+        buttons = [
+            icon_button(
+                "prev_frame", "Previous frame", "Both runs one frame back (Left)",
+                lambda: pair.step(-1),
+            ),
+            self.play_button,
+            icon_button(
+                "next_frame", "Next frame", "Both runs one frame on (Right)", lambda: pair.step(1)
+            ),
+        ]  # fmt: skip
         self.speed_box = QComboBox()
         for speed in SPEEDS:
             self.speed_box.addItem(f"{speed:g}×", speed)
@@ -281,12 +292,19 @@ class CompareWindow(QMainWindow):
         self.position_label.setMinimumWidth(190)
         for widget in (self.play_button, self.speed_box):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.transport = QHBoxLayout()
-        self.transport.setContentsMargins(6, 0, 6, 0)
-        self.transport.addWidget(self.play_button)
-        self.transport.addWidget(self.speed_box)
-        self.transport.addWidget(self.timeline, 1)
-        self.transport.addWidget(self.position_label)
+        controls = QHBoxLayout()
+        controls.setSpacing(2)
+        for button in buttons:
+            controls.addWidget(button)
+        controls.addSpacing(14)
+        controls.addWidget(self.position_label)
+        controls.addStretch()
+        controls.addWidget(self.speed_box)
+        self.transport = QVBoxLayout()
+        self.transport.setContentsMargins(8, 0, 8, 4)
+        self.transport.setSpacing(0)
+        self.transport.addWidget(self.timeline)
+        self.transport.addLayout(controls)
 
     def _build_menu(self) -> None:
         pair = self.pair
@@ -431,6 +449,9 @@ class CompareWindow(QMainWindow):
         self.play_button.setText(
             "Play" if not pair.playing else ("Pause" if pair.direction > 0 else "Pause ◀")
         )
+        playing = "pause" if pair.playing else "play"
+        if self.play_button.property("skianalys_icon") != playing:
+            set_icon(self.play_button, playing)
         self.speed_box.blockSignals(True)
         self.speed_box.setCurrentIndex(SPEEDS.index(pair.speed))
         self.speed_box.blockSignals(False)

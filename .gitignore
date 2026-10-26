@@ -8,3 +8,5 @@ dist/
 *.egg-info/
 # Local footage stays out of git
 media/
+# Imported watch sessions stay with the videos, outside version control
+.skianalys/

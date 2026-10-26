@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
 
 from skianalys.core.clipdata import load_clip_data, save_clip_data, sidecar_path
+from skianalys.core.garmin.models import GarminBinding
 from skianalys.core.markers import Marker, next_gate_number, renumbered_gates
 from skianalys.core.runinfo import RunInfo
 from skianalys.core.video import ClipInfo
@@ -48,6 +49,7 @@ class ClipDocument(QObject):
     """Owns ``data`` for one clip. Every change goes through ``undo_stack`` and is saved
     to the sidecar file shortly afterwards (see ``changed``)."""
 
+    garmin_changed = Signal()
     markers_changed = Signal()
     run_changed = Signal()
     save_failed = Signal(str)
@@ -90,6 +92,15 @@ class ClipDocument(QObject):
         if self._save_timer.isActive():
             self._save_timer.stop()
             self.save()
+
+    def set_garmin(self, binding: GarminBinding | None, merge_token=None) -> None:
+        if binding != self.data.garmin:
+            self.undo_stack.push(SetGarmin(self, self.data.garmin, binding, merge_token))
+
+    def _apply_garmin(self, binding: GarminBinding | None) -> None:
+        self.data.garmin = binding
+        self.changed()
+        self.garmin_changed.emit()
 
     # --- markers -------------------------------------------------------------------------
 
@@ -162,3 +173,29 @@ def _free_backup_path(path: Path) -> Path:
         n += 1
         candidate = path.with_name(f"{path.name}.bak{n}")
     return candidate
+
+
+class SetGarmin(QUndoCommand):
+    """One undo step per adjustment gesture; other edits remain independent."""
+
+    def __init__(self, doc, before, after, merge_token=None):
+        super().__init__("Adjust Garmin synchronization")
+        self.doc, self.before, self.after = doc, before, after
+        self.merge_token = merge_token
+
+    def redo(self):
+        self.doc._apply_garmin(self.after)
+
+    def undo(self):
+        self.doc._apply_garmin(self.before)
+
+    def id(self):
+        return 7701 if self.merge_token is not None else -1
+
+    def mergeWith(self, other):
+        if not isinstance(other, SetGarmin):
+            return False
+        if self.doc is not other.doc or self.merge_token != other.merge_token:
+            return False
+        self.after = other.after
+        return True

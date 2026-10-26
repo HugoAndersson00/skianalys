@@ -179,7 +179,7 @@ def test_style_applies_to_selection_and_new_drawings(window):
     use_tool(window, "line")
     drag(window, (20, 20), (100, 60))
     window.drawing_toolbar.color_actions["#ffd60a"].trigger()
-    window.drawing_toolbar.width_box.setCurrentIndex(window.drawing_toolbar.width_box.findData(5.0))
+    window.drawing_toolbar.width_actions[5.0].trigger()
     first = drawings(window)[0]
     assert (first.color, first.width) == ("#ffd60a", 5.0)
     drag(window, (20, 80), (100, 80))

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QKeySequence, QPainter, QPixmap
-from PySide6.QtWidgets import QComboBox, QToolBar, QWidget
+from PySide6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
 
 from skianalys.ui.annotations.layer import TOOLS, AnnotationLayer
+from skianalys.ui.icons import set_icon
 
 TOOL_LABELS = {
     "select": "Select",
@@ -43,11 +44,13 @@ def swatch(color: str, size: int = 16) -> QIcon:
 
 
 class DrawingToolBar(QToolBar):
-    """Tools have shortcuts 1-7; Esc cancels or returns to Select (see the Edit menu)."""
+    """Tools have shortcuts 1-8; Esc cancels or returns to Select (see the Edit menu).
+    Icons only, with the names and keys in the tooltips, so it fits beside the video."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__("Drawing", parent)
-        self.setMovable(False)
+        super().__init__("Drawing tools", parent)
+        self.setObjectName("drawing")
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.layer: AnnotationLayer | None = None
 
         self.tool_actions: dict[str, QAction] = {}
@@ -57,6 +60,7 @@ class DrawingToolBar(QToolBar):
             action.setCheckable(True)
             action.setShortcut(QKeySequence(str(number)))
             action.setToolTip(f"{TOOL_LABELS[tool]} ({number})")
+            set_icon(action, tool)
             action.triggered.connect(lambda _=False, t=tool: self.layer and self.layer.set_tool(t))
             tools.addAction(action)
             self.addAction(action)
@@ -66,6 +70,7 @@ class DrawingToolBar(QToolBar):
 
         self.color_actions: dict[str, QAction] = {}
         colors = QActionGroup(self)
+        color_menu = QMenu(self)
         for name, color in COLORS:
             action = QAction(swatch(color), name, self)
             action.setCheckable(True)
@@ -74,19 +79,44 @@ class DrawingToolBar(QToolBar):
                 lambda _=False, c=color: self.layer and self.layer.set_style(color=c)
             )
             colors.addAction(action)
-            self.addAction(action)
+            color_menu.addAction(action)
             self.color_actions[color] = action
         self.color_actions[COLORS[0][1]].setChecked(True)
+        colors.triggered.connect(self._show_choices)
+        self.color_button = self._menu_button("Colour", color_menu)
 
-        self.width_box = QComboBox()
-        self.width_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.width_box.setToolTip("Line width")
+        self.width_actions: dict[float, QAction] = {}
+        widths = QActionGroup(self)
+        width_menu = QMenu(self)
         for name, width in WIDTHS:
-            self.width_box.addItem(name, width)
-        self.width_box.setCurrentIndex(1)
-        self.width_box.currentIndexChanged.connect(self._on_width)
-        self.addWidget(self.width_box)
+            action = QAction(name, self)
+            action.setCheckable(True)
+            action.setToolTip(f"{name} lines (new drawings and the selected one)")
+            set_icon(action, f"width:{width}")
+            action.triggered.connect(lambda _=False, w=width: self._on_width(w))
+            widths.addAction(action)
+            width_menu.addAction(action)
+            self.width_actions[width] = action
+        self.width_actions[WIDTHS[1][1]].setChecked(True)
+        widths.triggered.connect(self._show_choices)
+        self.width_button = self._menu_button("Line width", width_menu)
+        self._show_choices()
         self.set_layer(None)
+
+    def _menu_button(self, tip: str, menu: QMenu) -> QToolButton:
+        button = QToolButton()
+        button.setToolTip(f"{tip} (new drawings and the selected one)")
+        button.setMenu(menu)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.addWidget(button)
+        return button
+
+    def _show_choices(self) -> None:
+        """The colour and width buttons show the current choice."""
+        self.color_button.setIcon(swatch(self.current_color(), 20))
+        width = self.current_width()
+        self.width_button.setIcon(self.width_actions[width].icon())
+        self.width_button.setProperty("skianalys_icon", f"width:{width}")
 
     def set_layer(self, layer: AnnotationLayer | None) -> None:
         self.layer = layer
@@ -98,7 +128,7 @@ class DrawingToolBar(QToolBar):
         # A new clip starts with the tool and style currently chosen in the toolbar.
         layer.set_tool(self.current_tool())
         layer.color = self.current_color()
-        layer.width = self.width_box.currentData()
+        layer.width = self.current_width()
 
     def current_tool(self) -> str:
         return next(t for t, a in self.tool_actions.items() if a.isChecked())
@@ -106,9 +136,12 @@ class DrawingToolBar(QToolBar):
     def current_color(self) -> str:
         return next(c for c, a in self.color_actions.items() if a.isChecked())
 
-    def _on_width(self) -> None:
+    def current_width(self) -> float:
+        return next(w for w, a in self.width_actions.items() if a.isChecked())
+
+    def _on_width(self, width: float) -> None:
         if self.layer:
-            self.layer.set_style(width=self.width_box.currentData())
+            self.layer.set_style(width=width)
 
     def _on_tool_changed(self, tool: str) -> None:
         self.tool_actions[tool].setChecked(True)
@@ -122,8 +155,6 @@ class DrawingToolBar(QToolBar):
         self.layer.color, self.layer.width = drawing.color, drawing.width
         if drawing.color in self.color_actions:
             self.color_actions[drawing.color].setChecked(True)
-        index = self.width_box.findData(drawing.width)
-        if index >= 0:
-            self.width_box.blockSignals(True)
-            self.width_box.setCurrentIndex(index)
-            self.width_box.blockSignals(False)
+        if drawing.width in self.width_actions:
+            self.width_actions[drawing.width].setChecked(True)
+        self._show_choices()

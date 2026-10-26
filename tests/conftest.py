@@ -16,8 +16,11 @@ def _pattern(i: int) -> np.ndarray:
     return img
 
 
-def write_video(path: Path, pts_ms: list[int], gop: int = 10) -> Path:
+def write_video(
+    path: Path, pts_ms: list[int], gop: int = 10, metadata: dict | None = None,
+) -> Path:
     with av.open(str(path), "w") as container:
+        container.metadata.update(metadata or {})
         stream = container.add_stream("mpeg4", rate=30)
         stream.width, stream.height = WIDTH, HEIGHT
         stream.pix_fmt = "yuv420p"

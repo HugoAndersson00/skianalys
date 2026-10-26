@@ -169,6 +169,7 @@ class PickHandler:
 
 SKI_PATH_COLOR = QColor("#ffd60a")
 SKI_PATH_WIDTH = 3.0
+SKI_PATH_STEP = 2.5  # screen pixels between the points drawn
 
 
 class SkiPathItem(QGraphicsItem):
@@ -232,11 +233,17 @@ class SkiPathItem(QGraphicsItem):
         joins = keep[:-1] & keep[1:] & (alpha[:-1] == alpha[1:])
         starts = np.flatnonzero(keep & ~np.concatenate([[False], joins]))
         ends = np.flatnonzero(keep & ~np.concatenate([joins, [False]]))
+        # Points closer together on screen than SKI_PATH_STEP add nothing visible but cost
+        # time (Qt strokes and joins every segment): keep one per step along the line.
+        along = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(sx), np.diff(sy)))])
+        bucket = np.floor(along / SKI_PATH_STEP)
+        new_bucket = np.concatenate([[True], bucket[1:] != bucket[:-1]])
         xs, ys = sx.tolist(), sy.tolist()
-        runs = [
-            (alpha[s], [QPointF(xs[i], ys[i]) for i in range(s, e + 2)])
-            for s, e in zip(starts, ends, strict=True)
-        ]
+        runs = []
+        for s, e in zip(starts, ends, strict=True):
+            chosen = s + np.flatnonzero(new_bucket[s : e + 2])
+            chosen = [s, *(i for i in chosen.tolist() if s < i < e + 1), e + 1]
+            runs.append((alpha[s], [QPointF(xs[i], ys[i]) for i in chosen]))
         painter.save()
         painter.resetTransform()
         painter.setClipRect(clip)

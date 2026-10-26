@@ -75,6 +75,7 @@ def window(qtbot, tmp_path, cfr_video):
     w.resize(1000, 750)
     w.show()
     w.open_video(video)
+    w.angle_dock.hide()  # a view tall enough that following never meets the frame edge
     qtbot.waitUntil(lambda: w.playback.shown_index == 0, timeout=3000)
     return w
 

@@ -39,11 +39,28 @@ source code).
 - `src/skianalys/core/` – pure Python (no Qt): video decoding, project model, analysis
 - `src/skianalys/ui/` – PySide6 widgets
 
+## The window
+
+- **Start page**: open a video, or click one of the recent videos; each shows its run
+  details, number of gates and whether it is tracked.
+- **Toolbar** (top): Open, Track skier, Skeleton, Ski path (arrow: trail or whole run),
+  Follow, Compare runs, Side by side, Snapshot (arrow: save as a file), Export video and
+  the guide. Tooltips give each button's key.
+- **Drawing tools** in a strip left of the video; the colour and line width buttons at its
+  bottom. **Player controls** under the video: first / previous / play / next / last,
+  time and frame, speed and loop.
+- **Panels** (Timing, Turns, Angles) can be moved and closed; the layout is remembered,
+  View → Reset panel layout restores it. The Timing panel has buttons for each marker.
+- **Dark theme** by default; View → Dark theme switches to light.
+- Instructions (e.g. "click the skier") and confirmations (e.g. "Gate 4 at 0:03.22") are
+  shown on the video.
+
 ## Player shortcuts
 
 | Key | Action |
 |---|---|
 | Ctrl+O | Open video (File → Open recent for the last 10) |
+| Ctrl+W | Close the video, back to the start page |
 | Space | Play / pause |
 | L / K / J | Play forward / pause / play backwards (press L or J again: faster) |
 | Up / Down | Faster / slower (0.05× – 2×) |
@@ -203,6 +220,93 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 
 ## Saved data
 
+### GS and SL feedback
+
+Open **Analysis > Feedback** or use **Feedback** in the toolbar. The panel can float as
+a separate window. Confirm GS/SL, the view (front/rear, side, or mixed) and the whole
+video or current loop under **More > Analysis options**. Track the skier, then use
+**Quick review** for an offline summary of tracking, turn timing and review moments. E markers correct turn boundaries; G markers add
+gate context. Side or mixed footage without confirmed turns uses short time windows.
+
+**More > AI settings** accepts your own OpenAI API key (separate API billing) and a configurable
+vision model, initially `gpt-6-astra`. Keys stay in memory unless you choose Windows
+Credential Manager. **Get AI feedback** sends timestamped original images and the
+course context you entered. Audio, athlete metadata, filenames and Garmin data are
+excluded; images can still identify a person or location. Nothing uploads automatically.
+Requests use `store=false`; this does not eliminate OpenAI abuse-monitoring retention.
+Approximate cost appears before analysis; hover over it for image and request counts.
+
+The Report tab highlights coaching suggestions and strengths, including individual
+observations even when a recurring pattern cannot be established. Evidence links seek or loop the corresponding video. Findings have
+observable evidence, a research explanation and a coaching cue to test. **More > Research and sources**
+contains the studies, sample populations and limitations. The system does not infer
+ski pressure, true 3D angles, injury risk or an overall technique score from 2D tracking.
+Mixed-view observations remain tentative. A single incident is not a repeated priority.
+
+Reports and setup are saved beside the video in `<video>.skianalys.feedback.json`,
+separately from timing and tracking data. Changed inputs mark reports outdated.
+Cancellation preserves completed batches; retry unchanged inputs to resume. A request
+already sent can still incur API charges. Quick review never replaces a completed
+AI report; use **More > Show AI results** to return to it. Saved reports remain readable
+without internet access. Empty AI results explain why no coaching was produced and
+include the offline review. Errors remain visible until settings change or you retry.
+
+Feedback is experimental: independent racing-coach validation is still required.
+See [the research and evaluation dossier](docs/FEEDBACK.md) for the evidence model,
+validation protocol, implementation limits and reproducible offline checks.
+
 Markers, run details and vertical references are saved automatically next to the video as
 `<video name>.skianalys.json`; tracking results and camera motion as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
 files with the videos when moving or backing them up.
+
+## Garmin watch recordings
+
+Open a video, then choose **File > Import Garmin session...** and select the original
+FIT copied from the Alpine Training watch app. No separate converter is needed.
+The first import asks who wears the watch; use the skier name shown in the Timing
+panel. The default is remembered. **Skier...** in the Garmin panel changes the
+default or the owner of an individual session.
+
+When the original video's recording timestamp overlaps exactly one run belonging
+to that skier, the app links it automatically and labels the alignment **Estimated
+from camera time**. Clips can start halfway down the course. Multiple possible
+runs, missing metadata, or a different skier require choosing the session/run.
+
+The **Garmin** panel (also available in View) shows speed, heart rate, elevation,
+recorded timestamps and GPS quality. Its tabs contain video-synchronized graphs
+and an offline GPS track. Inspection is separate from numbered complete/incomplete
+runs. Missing readings and sample gaps stay blank.
+
+### Fine-tune synchronization
+
+- **Offset** and the slider shift telemetry earlier/later. The slider adjusts
+  up to ten seconds in 10 ms steps; the frame buttons use the current video's
+  actual frame intervals. Ctrl+Z/Ctrl+Y undo/redo adjustments.
+- For a clip filmed partway down, pause at a recognizable point, enter its
+  **Run time**, then click **Match this frame**. Shift-click a graph or GPS point
+  to choose a recorded sync point without moving the video. A normal graph/track
+  click seeks the video if that point is visible in this clip.
+- **Reset to automatic** uses the recording timestamp again when it is available.
+- Under **Camera settings**, name different cameras and choose the timezone for
+  timestamps without a UTC offset. Repeated daylight-saving times need an explicit
+  first/second occurrence choice.
+- After correcting a clip, **Use for camera** reuses that clock correction for
+  other clips from that camera in this training session. Saved manual alignments
+  remain unchanged. This needs an original recording timestamp.
+- **Unlink** removes the Garmin association without changing timing markers or
+  other video analysis.
+
+Alignment is saved automatically in the video's existing sidecar. Originals and
+normalized recordings live in the video folder's **.skianalys/garmin/** directory.
+Keep that hidden directory with the videos when moving/backing up the project.
+The app copies the FIT and never moves or alters the source file.
+
+Matching uses embedded recording timestamps, not copied-file modification dates.
+It is an initial estimate, and camera clocks can be wrong. Edited/shared videos
+without capture metadata can still be aligned manually. Telemetry retains the
+watch's native cadence (typically one sample per second); it is not per-frame
+motion tracking.
+
+This version uses USB/file transfer, not Bluetooth. Garmin measurements appear
+beside the video; existing exported videos, snapshots and comparison views are
+unchanged.

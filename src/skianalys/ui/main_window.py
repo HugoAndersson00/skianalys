@@ -21,6 +21,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
+    QStackedWidget,
+    QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -38,22 +42,29 @@ from skianalys.core.video.motion import MIN_QUALITY
 from skianalys.ui.angle_panel import AnglePanel
 from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
+from skianalys.ui.banner import Banner
 from skianalys.ui.compare_dialog import CompareDialog
 from skianalys.ui.compare_window import CompareWindow
 from skianalys.ui.document import ClipDocument
 from skianalys.ui.export_video import ExportDialog, run_with_progress
+from skianalys.ui.feedback_panel import FeedbackPanel
 from skianalys.ui.follow_cam import FollowCam
+from skianalys.ui.garmin_panel import GarminPanel
+from skianalys.ui.icons import icon_button, refresh_icons, set_icon
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
 from skianalys.ui.pose_job import CameraJob, PoseJob
 from skianalys.ui.pose_view import PickHandler, PoseOverlay, SkiPathOverlay
 from skianalys.ui.render import FrameRenderer
+from skianalys.ui.theme import apply_theme, muted
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
 from skianalys.ui.turns_panel import TurnsPanel
+from skianalys.ui.welcome import WelcomePage
 
 VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.mts);;All files (*)"
 MAX_RECENT = 10
+LAYOUT_VERSION = 1  # of the saved window layout (toolbars and panels)
 
 
 def _speed_label(speed: float) -> str:
@@ -74,9 +85,31 @@ class MainWindow(QMainWindow):
         self.undo_group = QUndoGroup(self)
 
         self.view = PlayerView()
+        self.banner = Banner(self.view)
         self.drawing_toolbar = DrawingToolBar(self)
-        self.addToolBar(self.drawing_toolbar)
-        self.play_button = self._button("Play", self._toggle_play)
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.drawing_toolbar)
+        pb = self._with_playback
+        self.play_button = icon_button(
+            "play",
+            "Play",
+            "Play / pause (Space). L / J play forward / backwards",
+            self._toggle_play,
+        )
+        self.transport_buttons = [
+            icon_button(
+                "first", "First frame", "First frame (Home)", pb(Playback.seek, 0)
+            ),
+            icon_button(
+                "prev_frame", "Previous frame", "Previous frame (Left; Shift+Left: 10 frames)",
+                pb(Playback.step, -1),
+            ),
+            self.play_button,
+            icon_button(
+                "next_frame", "Next frame", "Next frame (Right; Shift+Right: 10 frames)",
+                pb(Playback.step, 1),
+            ),
+            icon_button("last", "Last frame", "Last frame (End)", self._seek_end),
+        ]  # fmt: skip
         self.speed_box = QComboBox()
         self.speed_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         for speed in SPEEDS:
@@ -84,42 +117,85 @@ class MainWindow(QMainWindow):
         self.speed_box.setCurrentIndex(SPEEDS.index(1.0))
         self.speed_box.currentIndexChanged.connect(self._on_speed_box)
         self.speed_box.setToolTip("Playback speed (Up / Down)")
-        self.loop_button = self._button("Loop", self._with_playback(Playback.toggle_loop))
+        self.loop_button = icon_button(
+            "loop",
+            "Loop",
+            "Loop on / off (P). Set the loop with I (in) and O (out); X clears it",
+            pb(Playback.toggle_loop),
+        )
         self.loop_button.setCheckable(True)
-        self.loop_button.setToolTip("Set loop with I (in) and O (out); P toggles, X clears")
         self.timeline = Timeline()
         self.timeline.scrubbed.connect(self._on_scrub)
         self.timeline.marker_moved.connect(self._move_marker)
         self.timeline.marker_menu_requested.connect(self._marker_menu)
-        self.position_label = QLabel("-")
-        self.position_label.setMinimumWidth(190)
+        self.position_label = QLabel("")
+        self.position_label.setTextFormat(Qt.TextFormat.RichText)
+        self.position_label.setMinimumWidth(240)
 
-        transport = QHBoxLayout()
-        transport.setContentsMargins(6, 0, 6, 0)
-        transport.addWidget(self.play_button)
-        transport.addWidget(self.speed_box)
-        transport.addWidget(self.loop_button)
-        transport.addWidget(self.timeline, 1)
-        transport.addWidget(self.position_label)
+        controls = QHBoxLayout()
+        controls.setSpacing(2)
+        for button in self.transport_buttons:
+            controls.addWidget(button)
+        controls.addSpacing(14)
+        controls.addWidget(self.position_label)
+        controls.addStretch()
+        controls.addWidget(self.speed_box)
+        controls.addWidget(self.loop_button)
+        transport = QVBoxLayout()
+        transport.setContentsMargins(8, 0, 8, 4)
+        transport.setSpacing(0)
+        transport.addWidget(self.timeline)
+        transport.addLayout(controls)
 
-        central = QWidget()
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(0, 0, 0, 6)
+        self.player_page = QWidget()
+        layout = QVBoxLayout(self.player_page)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view, 1)
         layout.addLayout(transport)
-        self.setCentralWidget(central)
+        self.welcome = WelcomePage()
+        self.welcome.open_requested.connect(self.open_dialog)
+        self.welcome.file_chosen.connect(self.open_video)
+        self.welcome.guide_requested.connect(self.show_guide)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.welcome)
+        self.stack.addWidget(self.player_page)
+        self.setCentralWidget(self.stack)
 
         self.timing_panel = TimingPanel()
         self.timing_panel.seek_requested.connect(self._seek_paused)
         self.timing_panel.marker_menu_requested.connect(self._marker_menu)
         self.timing_panel.compare_requested.connect(self.compare_runs)
         self.timing_panel.export_requested.connect(self.export_timing)
+        self.timing_panel.marker_requested.connect(self._add_marker)
         for edit in self.timing_panel.findChildren(QLineEdit):
             edit.returnPressed.connect(self.view.setFocus)  # Enter: back to the hotkeys
         self.timing_dock = QDockWidget("Timing", self)
         self.timing_dock.setObjectName("timing")
         self.timing_dock.setWidget(self.timing_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.timing_dock)
+        self.garmin_panel = GarminPanel(self.settings)
+        self.garmin_panel.seek_requested.connect(self._seek_paused)
+        self.garmin_panel.message.connect(lambda msg: self.statusBar().showMessage(msg, 6000))
+        self.garmin_dock = QDockWidget("Garmin", self)
+        self.garmin_dock.setObjectName("garmin")
+        self.garmin_dock.setWidget(self.garmin_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.garmin_dock)
+        self.tabifyDockWidget(self.timing_dock, self.garmin_dock)
+        self.garmin_dock.hide()
+        self.garmin_panel.activate_requested.connect(self._show_garmin)
+
+        self.feedback_panel = FeedbackPanel(self.settings)
+        self.feedback_panel.seek_requested.connect(self._seek_paused)
+        self.feedback_panel.loop_requested.connect(self._replay_feedback)
+        self.feedback_panel.track_requested.connect(self.start_tracking)
+        self.feedback_panel.message.connect(lambda msg: self.statusBar().showMessage(msg, 12000))
+        self.feedback_dock = QDockWidget("Feedback", self)
+        self.feedback_dock.setObjectName("feedback")
+        self.feedback_dock.setWidget(self.feedback_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.feedback_dock)
+        self.tabifyDockWidget(self.timing_dock, self.feedback_dock)
+        self.feedback_dock.hide()
+
 
         self.pose: Pose | None = None
         self.pose_job: PoseJob | None = None
@@ -153,6 +229,8 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.turns_dock)
         self.tabifyDockWidget(self.timing_dock, self.turns_dock)
         self.timing_dock.raise_()
+        self.clip_label = QLabel()  # the clip's format, small, at the right
+        self.statusBar().addPermanentWidget(self.clip_label)
         self.progress_label = QLabel()
         self.progress_bar = QProgressBar()
         self.progress_bar.setMaximumWidth(220)
@@ -164,17 +242,22 @@ class MainWindow(QMainWindow):
             widget.hide()
 
         self._create_menus()
-        self._update_controls()
+        self._create_toolbar()
+        self.resizeDocks([self.timing_dock], [380], Qt.Orientation.Horizontal)
+        self._default_layout = self.saveState(LAYOUT_VERSION)
         geometry = self.settings.value("geometry")
         if geometry is not None:
             self.restoreGeometry(geometry)
-        self.statusBar().showMessage("Open a video with Ctrl+O or drop a file here")
+        layout_state = self.settings.value("window_state")
+        if layout_state is not None:
+            self.restoreState(layout_state, LAYOUT_VERSION)
+        self._layout = None  # the panels' layout, kept while the start page shows
+        self._show_welcome(True)
+        self._update_controls()
 
-    def _button(self, text: str, slot: Callable[[], None]) -> QPushButton:
-        button = QPushButton(text)
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        button.clicked.connect(slot)
-        return button
+    def _show_garmin(self) -> None:
+        self.garmin_dock.show()
+        self.garmin_dock.raise_()
 
     def _with_playback(self, method: Callable[..., None], *args) -> Callable[[], None]:
         """Slot that calls ``method(playback, *args)`` if a clip is open."""
@@ -189,17 +272,25 @@ class MainWindow(QMainWindow):
 
     def _create_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
-        self._add_action(
+        self.open_action = self._add_action(
             file_menu, "&Open video...", QKeySequence.StandardKey.Open, self.open_dialog
         )
         self.recent_menu = file_menu.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        self.close_action = self._add_action(
+            file_menu, "C&lose video", QKeySequence("Ctrl+W"), self.close_video
+        )
+        self.import_garmin_action = self._add_action(
+            file_menu, "Import Garmin session…", QKeySequence(), self.garmin_panel.import_dialog
+        )
         file_menu.addSeparator()
-        self._add_action(file_menu, "&Export video...", QKeySequence("Ctrl+E"), self.export_video)
-        self._add_action(
+        self.export_action = self._add_action(
+            file_menu, "&Export video...", QKeySequence("Ctrl+E"), self.export_video
+        )
+        self.save_snapshot_action = self._add_action(
             file_menu, "Save &snapshot...", QKeySequence("Ctrl+Shift+S"), self.save_snapshot
         )
-        self._add_action(
+        self.copy_snapshot_action = self._add_action(
             file_menu, "&Copy snapshot", QKeySequence("Ctrl+Shift+C"), self.copy_snapshot
         )
         file_menu.addSeparator()
@@ -246,6 +337,13 @@ class MainWindow(QMainWindow):
                 self._add_action(play_menu, text, QKeySequence(key), slot)
 
         timing_menu = self.menuBar().addMenu("&Timing")
+        self.clip_actions = [
+            self.close_action,
+            self.import_garmin_action,
+            self.export_action,
+            self.save_snapshot_action,
+            self.copy_snapshot_action,
+        ]  # these need an open clip
         for text, key, kind in [
             ("Mark start", "S", "start"),
             ("Mark gate (numbered automatically)", "G", "gate"),
@@ -253,8 +351,13 @@ class MainWindow(QMainWindow):
             ("Mark edge change", "E", "edge"),
             ("Mark (free label)", "M", "mark"),
         ]:
-            self._add_action(
-                timing_menu, text, QKeySequence(key), lambda _=False, k=kind: self._add_marker(k)
+            self.clip_actions.append(
+                self._add_action(
+                    timing_menu,
+                    text,
+                    QKeySequence(key),
+                    lambda _=False, k=kind: self._add_marker(k),
+                )
             )
         timing_menu.addSeparator()
         self._add_action(
@@ -264,19 +367,35 @@ class MainWindow(QMainWindow):
             timing_menu, "Next marker", QKeySequence("Ctrl+Right"), lambda: self._jump_marker(1)
         )
         timing_menu.addSeparator()
-        self._add_action(timing_menu, "Compare runs...", QKeySequence("Ctrl+R"), self.compare_runs)
-        self._add_action(
+        self.compare_action = self._add_action(
+            timing_menu, "Compare runs...", QKeySequence("Ctrl+R"), self.compare_runs
+        )
+        self.side_action = self._add_action(
             timing_menu, "Side by side with...", QKeySequence("Ctrl+Shift+R"), self.side_by_side
         )
-        self._add_action(timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing)
+        self.clip_actions += [
+            self.compare_action,
+            self.side_action,
+            self._add_action(
+                timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing
+            ),
+        ]
 
         analysis_menu = self.menuBar().addMenu("&Analysis")
-        self._add_action(analysis_menu, "Track skier...", QKeySequence("T"), self.start_tracking)
+        self.feedback_action = self._add_action(
+            analysis_menu, "Feedback…", QKeySequence(), self.show_feedback
+        )
+        self.clip_actions.append(self.feedback_action)
+        self.track_action = self._add_action(
+            analysis_menu, "Track skier...", QKeySequence("T"), self.start_tracking
+        )
+        self.clip_actions.append(self.track_action)
         self.skeleton_action = self._add_action(
             analysis_menu, "Show skeleton", QKeySequence("B"), lambda: None
         )
         self.skeleton_action.setCheckable(True)
         self.skeleton_action.setChecked(True)
+        self.skeleton_action.setEnabled(False)  # until a tracked clip is open
         self.skeleton_action.toggled.connect(self.pose_overlay.set_visible)
         self.ski_action = self._add_action(
             analysis_menu, "Show ski path", QKeySequence("R"), lambda: None
@@ -284,7 +403,7 @@ class MainWindow(QMainWindow):
         self.ski_action.setCheckable(True)
         self.ski_action.setEnabled(False)
         self.ski_action.toggled.connect(self._toggle_ski_path)
-        style_menu = analysis_menu.addMenu("Ski path style")
+        self.ski_style_menu = style_menu = analysis_menu.addMenu("Ski path style")
         style_group = QActionGroup(self)
         self.ski_mode_actions = {}
         for mode, text in (("trail", "Trail (last 2 seconds)"), ("whole", "Whole run")):
@@ -308,6 +427,14 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.timing_dock.toggleViewAction())
         view_menu.addAction(self.angle_dock.toggleViewAction())
         view_menu.addAction(self.turns_dock.toggleViewAction())
+        view_menu.addAction(self.garmin_dock.toggleViewAction())
+        view_menu.addAction(self.feedback_dock.toggleViewAction())
+        view_menu.addAction(self.drawing_toolbar.toggleViewAction())
+        view_menu.addAction("Reset panel layout", self.reset_layout)
+        self.dark_action = view_menu.addAction("Dark theme")
+        self.dark_action.setCheckable(True)
+        self.dark_action.setChecked(self.settings.value("theme", "dark") == "dark")
+        self.dark_action.toggled.connect(self._set_dark)
         view_menu.addSeparator()
         self._add_action(view_menu, "Fit to window", QKeySequence("Ctrl+0"), self._fit_view)
         self.follow_action = self._add_action(
@@ -327,9 +454,71 @@ class MainWindow(QMainWindow):
         )
 
         help_menu = self.menuBar().addMenu("&Help")  # last, by convention
-        self._add_action(help_menu, "&User guide", QKeySequence("F1"), self.show_guide)
+        self.guide_action = self._add_action(
+            help_menu, "&User guide", QKeySequence("F1"), self.show_guide
+        )
         help_menu.addSeparator()
         self._add_action(help_menu, "&About Skianalys", QKeySequence(), self.show_about)
+
+    def _create_toolbar(self) -> None:
+        """The main features, with icons, short names and tooltips that say what they do
+        and their key. They are the same actions as in the menus."""
+        bar = QToolBar("Main toolbar", self)
+        bar.setObjectName("main")
+        bar.setMovable(False)
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        items = [
+            (self.open_action, "open", "Open", "Open a video (Ctrl+O)"),
+            None,
+            (self.track_action, "track", "Track skier",
+             "Track the skier (T): click them on a clear frame, tracking then runs in the "
+             "background. Gives the skeleton, angles, turns and ski path"),
+            (self.feedback_action, "feedback", "Feedback",
+             "Review GS/SL evidence and coaching feedback. Cloud analysis is opt-in"),
+            (self.skeleton_action, "skeleton", "Skeleton", "Show the skeleton (B)"),
+            (self.ski_action, "ski_path", "Ski path",
+             "Show the line the skis take on the snow (R). Arrow: trail or whole run"),
+            (self.follow_action, "follow", "Follow",
+             "Zoom in and follow the skier (C). Dragging the view stops it"),
+            None,
+            (self.compare_action, "compare", "Compare runs",
+             "Compare the timing of the runs in this folder (Ctrl+R)"),
+            (self.side_action, "side_by_side", "Side by side",
+             "Watch another run next to this one, in sync (Ctrl+Shift+R)"),
+            None,
+            (self.copy_snapshot_action, "snapshot", "Snapshot",
+             "Copy the frame on screen, with drawings and overlays, to paste anywhere "
+             "(Ctrl+Shift+C). Arrow: save as a file"),
+            (self.export_action, "export", "Export video",
+             "Save an MP4 with the skeleton and caption, e.g. in slow motion (Ctrl+E)"),
+        ]  # fmt: skip
+        for item in items:
+            if item is None:
+                bar.addSeparator()
+                continue
+            action, icon, short, tip = item
+            set_icon(action, icon)
+            action.setIconText(short)
+            action.setToolTip(tip)
+            bar.addAction(action)
+        snapshot_menu = QMenu(self)
+        snapshot_menu.addActions([self.copy_snapshot_action, self.save_snapshot_action])
+        for action, menu in (
+            (self.copy_snapshot_action, snapshot_menu),
+            (self.ski_action, self.ski_style_menu),
+        ):
+            button = bar.widgetForAction(action)
+            button.setMenu(menu)
+            button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
+        set_icon(self.guide_action, "help")
+        self.guide_action.setIconText("Guide")
+        self.guide_action.setToolTip("The user guide (F1)")
+        bar.addAction(self.guide_action)
+        self.main_toolbar = bar
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
 
     def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
         # Window-wide (the default context), not application-wide: keys typed into a
@@ -385,12 +574,14 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Could not open video", f"{path}\n\n{exc}")
             return
         if self.playback:
+            self._stop_follow()
             self.playback.close()
             self.playback.deleteLater()
         self.playback = playback
         playback.frame_shown.connect(self._on_frame_shown)
         playback.position_changed.connect(self.timeline.set_position)
         playback.state_changed.connect(self._update_controls)
+        self._show_welcome(False)  # first: loading the tracking may then show the Angles
 
         info = playback.info
         self.setWindowTitle(f"Skianalys - {info.path.name}")
@@ -398,12 +589,62 @@ class MainWindow(QMainWindow):
         self._open_document(path)
         playback.set_speed(self.speed_box.currentData())
         self._remember(path)
-        vfr = " | variable frame rate" if info.is_vfr else ""
-        self.statusBar().showMessage(
-            f"{info.width}x{info.height} | {info.average_fps:.2f} fps avg | "
-            f"{info.frame_count} frames | {info.duration:.2f} s{vfr}"
+        vfr = " · variable frame rate" if info.is_vfr else ""
+        self.clip_label.setText(
+            f"{info.width}×{info.height} · {info.average_fps:.3g} fps · "
+            f"{format_time(info.duration, 1)}{vfr}"
         )
+        self.clip_label.setStyleSheet(f"color: {muted().name()};")
         self._update_controls()
+
+    def close_video(self) -> None:
+        """Back to the start page (the clip's data is saved already)."""
+        if not self.playback:
+            return
+        self._stop_follow()
+        if self._picking:
+            self._end_pick()
+        self._close_document()
+        self.playback.close()
+        self.playback.deleteLater()
+        self.playback = None
+        self.timeline.set_clip(None)
+        self.position_label.clear()
+        self.clip_label.clear()
+        self.setWindowTitle("Skianalys")
+        self._show_welcome(True)
+        self._update_controls()
+
+    def _show_welcome(self, on: bool) -> None:
+        """The start page while no clip is open. The panels and drawing tools are put
+        away meanwhile and come back as they were."""
+        if on == (self.stack.currentWidget() is self.welcome) and self._layout is not None:
+            return
+        if on:
+            self._layout = self.saveState(LAYOUT_VERSION)
+            for widget in (self.timing_dock, self.turns_dock, self.angle_dock,
+                           self.garmin_dock, self.feedback_dock):
+                widget.hide()
+            self.drawing_toolbar.hide()
+            self.welcome.set_recent(self.recent_files())
+            self.stack.setCurrentWidget(self.welcome)
+        else:
+            self.stack.setCurrentWidget(self.player_page)
+            if self._layout is not None:
+                self.restoreState(self._layout, LAYOUT_VERSION)
+                self._layout = None
+            self.view.setFocus()
+        for action in self.clip_actions:
+            action.setEnabled(not on)
+
+    def reset_layout(self) -> None:
+        """Panels and toolbars back where they started."""
+        if self.stack.currentWidget() is self.welcome:
+            self._layout = self._default_layout
+        else:
+            self.restoreState(self._default_layout, LAYOUT_VERSION)
+            if self.pose is not None:
+                self.angle_dock.show()
 
     def _open_document(self, path: Path) -> None:
         self._close_document()
@@ -420,12 +661,19 @@ class MainWindow(QMainWindow):
         document.markers_changed.connect(self._on_markers_changed)
         self.drawing_toolbar.set_layer(layer)
         self.timing_panel.set_document(document)
+        self.garmin_panel.set_document(document)
+        self.feedback_panel.set_document(document)
+        document.run_changed.connect(self.feedback_panel.invalidate)
+        if document.data.garmin is not None or self.garmin_panel.sessions:
+            self._show_garmin()
         self.timeline.set_markers(document.data.markers)
         self._load_pose(path)
         if document.load_error:
             QMessageBox.warning(self, "Saved data", document.load_error)
 
     def _close_document(self) -> None:
+        self.feedback_panel.set_document(None)
+        self.garmin_panel.set_document(None)
         if self.layer:
             self.layer.close()
             self.layer.deleteLater()
@@ -472,6 +720,7 @@ class MainWindow(QMainWindow):
         if self.layer:
             self.layer.set_frame(index)
         self.timing_panel.show_frame(index)
+        self.garmin_panel.show_frame(index)
         self.pose_overlay.set_frame(index)
         self.ski_overlay.set_frame(index)
         self.angle_panel.set_frame(index)
@@ -483,12 +732,14 @@ class MainWindow(QMainWindow):
                 self.follow_cam.follow(index)
         info = self.playback.info
         self.position_label.setText(
-            f"{format_time(info.time_of(index), 2)}   frame {index + 1} / {info.frame_count}"
+            f"<b>{format_time(info.time_of(index), 2)}</b> / {format_time(info.duration, 2)}"
+            f"&nbsp;&nbsp;&nbsp;<span style='color:{muted().name()}'>"
+            f"frame {index + 1} / {info.frame_count}</span>"
         )
 
     def _update_controls(self) -> None:
         pb = self.playback
-        for widget in (self.play_button, self.speed_box, self.loop_button, self.timeline):
+        for widget in (*self.transport_buttons, self.speed_box, self.loop_button, self.timeline):
             widget.setEnabled(pb is not None)
         if pb is None:
             return
@@ -496,6 +747,9 @@ class MainWindow(QMainWindow):
             self.play_button.setText("Pause" if pb.direction > 0 else "Pause ◀")
         else:
             self.play_button.setText("Play")
+        playing = "pause" if pb.playing else "play"
+        if self.play_button.property("skianalys_icon") != playing:
+            set_icon(self.play_button, playing)
         self.speed_box.blockSignals(True)
         self.speed_box.setCurrentIndex(SPEEDS.index(pb.speed))
         self.speed_box.blockSignals(False)
@@ -503,6 +757,7 @@ class MainWindow(QMainWindow):
         self.loop_button.setEnabled(has_loop)
         self.loop_button.setChecked(pb.loop_enabled)
         self.timeline.set_loop(pb.loop_in, pb.loop_out, pb.loop_enabled)
+        self.feedback_panel.set_loop_range((pb.loop_in, pb.loop_out) if has_loop else None)
 
     # --- drawings -----------------------------------------------------------------------
 
@@ -565,6 +820,7 @@ class MainWindow(QMainWindow):
         else:
             t = format_time(marker.time, 2)
             self.statusBar().showMessage(f"{marker.name} at {t} (frame {frame + 1})", 4000)
+            self.banner.show_message(f"<b>{marker.name}</b> at {t}", 1500, bottom=True)
 
     def _jump_marker(self, direction: int) -> None:
         if not (self.document and self.playback):
@@ -696,9 +952,15 @@ class MainWindow(QMainWindow):
             "Click the skier to track (on a frame where they are clearly visible). "
             "Esc or right-click cancels."
         )
+        self.banner.show_message(
+            "<b>Click the skier</b> you want to track<br>"
+            "Step to a frame where they are clearly visible first if needed · "
+            "Esc or right-click cancels"
+        )
 
     def _end_pick(self, message: str = "") -> None:
         self._picking = None
+        self.banner.clear()
         self.view.input_handler = self.layer
         if self.layer:
             self.layer.set_tool(self.layer.tool)  # restores its cursor
@@ -741,6 +1003,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Tracked the skier in {track.coverage:.0%} of frames ({seconds:.0f} s)", 8000
         )
+        if self.document and self.document.video_path == video:
+            self.banner.show_message(
+                "<b>Tracking done</b>: skeleton, angles and turns are ready · R shows the ski path",
+                4000,
+                bottom=True,
+            )
 
     def _on_pose_failed(self, message: str) -> None:
         self.pose_job = None
@@ -778,6 +1046,7 @@ class MainWindow(QMainWindow):
                 [self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical
             )
         self.delete_pose_action.setEnabled(self.pose is not None)
+        self.skeleton_action.setEnabled(self.pose is not None)
 
     # --- technique metrics ----------------------------------------------------------------
 
@@ -794,6 +1063,7 @@ class MainWindow(QMainWindow):
         change) and show them in the Angles and Turns panels."""
         pose, doc, pb = self.pose, self.document, self.playback
         self._verticals = self._vertical_refs()
+        self.feedback_panel.set_track(self.track, self._times)
         if pose is None or doc is None or pb is None:
             self.metrics, self.turn_stats = None, []
             self.angle_panel.set_data(None, [], [])
@@ -805,6 +1075,23 @@ class MainWindow(QMainWindow):
         self.angle_panel.set_markers(doc.data.markers)
         self.angle_panel.set_frame(max(pb.shown_index, 0))
         self.turns_panel.set_stats(self.turn_stats, self._times)
+
+    def show_feedback(self) -> None:
+        if self.document:
+            self.feedback_dock.show()
+            self.feedback_dock.raise_()
+            self.resizeDocks([self.feedback_dock], [460], Qt.Orientation.Horizontal)
+            self.feedback_panel.refresh()
+
+    def _replay_feedback(self, start: int, end: int) -> None:
+        if self.playback:
+            pb = self.playback
+            pb.pause()
+            pb.loop_in = max(0, min(start, pb.last))
+            pb.loop_out = max(pb.loop_in, min(end, pb.last))
+            pb._update_loop()
+            pb.seek(pb.loop_in)
+            pb.play()
 
     def _csv_path(self, title: str, suffix: str) -> str | None:
         if not self.document:
@@ -1002,6 +1289,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(
                 "Following the skier: the wheel zooms; C, dragging or Ctrl+0 stops it", 6000
             )
+            self.banner.show_message(
+                "<b>Following the skier</b> · the wheel zooms · C or dragging stops it",
+                2500,
+                bottom=True,
+            )
         else:
             self.follow_action.setChecked(False)
             self.statusBar().showMessage("Track the skier first (T)", 5000)
@@ -1058,6 +1350,7 @@ class MainWindow(QMainWindow):
             self._update_ski_path()
             self.ski_overlay.set_frame(self.playback.shown_index)
         self.statusBar().showMessage("Camera motion measured: the ski path is ready", 6000)
+        self.banner.show_message("<b>The ski path is ready</b>", 2500, bottom=True)
 
     def _set_ski_mode(self, mode: str) -> None:
         self.ski_overlay.set_mode(mode)
@@ -1071,11 +1364,28 @@ class MainWindow(QMainWindow):
             pose_path(self.document.video_path).unlink(missing_ok=True)
             self._set_pose(None)
 
+    def _set_dark(self, dark: bool) -> None:
+        self.settings.setValue("theme", "dark" if dark else "light")
+        apply_theme(dark)
+        refresh_icons(self)
+        self.welcome.set_recent(self.recent_files())
+        self.timing_panel.refresh_markers()
+        self.clip_label.setStyleSheet(f"color: {muted().name()};")
+        if self.playback and self.playback.shown_index >= 0:  # recolours the position text
+            self._on_frame_shown(self.playback.shown_index, self.view.frame_item.array)
+
     def closeEvent(self, event) -> None:
+        if not self.feedback_panel.shutdown():
+            event.ignore()
+            return
+        if not self.garmin_panel.shutdown():
+            event.ignore()
+            return
         if self.pose_job:
             self.pose_job.cancel()
             self.pose_job.wait(5000)
         self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue("window_state", self._layout or self.saveState(LAYOUT_VERSION))
         self._close_document()
         if self.playback:
             self.playback.close()

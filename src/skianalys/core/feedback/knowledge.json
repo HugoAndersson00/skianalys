@@ -1,0 +1,434 @@
+{
+  "version": "2026-10-26.1",
+  "notice": "Research associations are not individual diagnoses. Cues and drills are coaching interpretations to test with a coach. This catalogue has not yet passed independent coach validation.",
+  "sources": [
+    {
+      "id": "alhammoud2020",
+      "title": "Alhammoud et al. (2020): On-Field Ski Kinematic According to Leg and Discipline in Elite Alpine Skiers",
+      "url": "https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.00056/full",
+      "population": "20 national-team skiers, 9 women and 11 men; 253 runs across four disciplines",
+      "method": "Electrogoniometry of hip and knee movement during on-snow training",
+      "finding": "SL involved faster outside-leg knee movements and less quasi-isometric time than GS. Inside and outside legs showed discipline-specific patterns.",
+      "limitations": "Joint-level movement does not directly measure individual muscle contraction. Observed group patterns are not universal angle or timing targets.",
+      "access": "full text"
+    },
+    {
+      "id": "delhaye2025",
+      "title": "Delhaye et al. (2025): Kinetic keys to alpine skiing performance",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/40534126/",
+      "population": "17 male skiers of varying levels on a GS course",
+      "method": "Ski-mounted force plates and race timing",
+      "finding": "Faster times correlated with greater normal force during the main turn plateau, lower force at the switch, and faster force modulation.",
+      "limitations": "Correlational, male sample, course-specific; these forces cannot be read from a body skeleton.",
+      "access": "abstract"
+    },
+    {
+      "id": "supej2011",
+      "title": "Supej et al. (2011): Mechanical parameters as predictors of performance in alpine World Cup slalom racing",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/20626704/",
+      "population": "18 elite SL racers",
+      "method": "3D kinematic measurements and mechanical performance modelling",
+      "finding": "Energy dissipation relative to entrance speed predicted section performance; the authors suggested avoiding the tightest ski radii and highest force peaks in this setting.",
+      "limitations": "A section-specific performance relationship; not evidence that all skiers should reduce pressure.",
+      "access": "abstract"
+    },
+    {
+      "id": "falda2017",
+      "title": "Falda-Buscaiot et al. (2017): Influence of slope steepness, foot position and turn phase on plantar pressure distribution during GS",
+      "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0176975",
+      "population": "11 skiers performing a GS course at race intensity",
+      "method": "Pressure insoles synchronized to frontal video",
+      "finding": "Outside-foot loading and forefoot/heel distribution changed with turn phase and slope steepness.",
+      "limitations": "Plantar pressure is not total ski force; visible hip position cannot identify pressure distribution.",
+      "access": "full text"
+    },
+    {
+      "id": "spoerri2018",
+      "title": "Spoerri et al. (2018): The role of path length- and speed-related factors for section performance in GS",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29582711/",
+      "population": "6 athletes, four ski designs, a two-gate GS section",
+      "method": "Calibrated 3D video kinematics on a consistently inclined course section",
+      "finding": "For the entrance speeds and course studied, energy preservation explained section time more strongly than path length.",
+      "limitations": "Small sample and specific terrain, gate setting, skis and entrance speeds; no universal fastest line.",
+      "access": "abstract and publisher excerpts"
+    },
+    {
+      "id": "delhaye2020",
+      "title": "Delhaye et al. (2020): Influence of Line Strategy Between Two Turns on Performance in GS",
+      "url": "https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.589257/full",
+      "population": "17 male skiers of mixed ability",
+      "method": "Force plates, position-time data and timed GS runs",
+      "finding": "Higher-performing skiers dissipated less energy relative to entry speed while using different line strategies.",
+      "limitations": "Line strategy only comparable within the studied course; context and previous turns matter.",
+      "access": "full text"
+    },
+    {
+      "id": "reid2020",
+      "title": "Reid et al. (2020): Alpine Ski Motion Characteristics in Slalom",
+      "url": "https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.00025/full",
+      "population": "6 male Norwegian national-team skiers aged 17-20; data collected in 2006",
+      "method": "3D ski kinematics on two SL gate settings",
+      "finding": "Turns included variable early skidding and later carving; ski segments could exhibit both simultaneously. Ski geometry influenced the path.",
+      "limitations": "Small sample, historic equipment and specific snow/course conditions; spray alone cannot classify carving.",
+      "access": "full text"
+    },
+    {
+      "id": "yoshida2024",
+      "title": "Yoshida and Yuki (2024): 3D Motion Analysis on a Steep Slope Gate in Men's GS",
+      "url": "https://www.jstage.jst.go.jp/article/jrobomech/36/5/36_1243/_article/-char/en",
+      "population": "Top 9 compared with next 9 male racers on a single steep gate section",
+      "method": "3D motion analysis",
+      "finding": "Superior section performance was associated with coordinated early redirection, inward movement and angulation.",
+      "limitations": "One steep gate section; greater angulation or earlier movement is not always better.",
+      "access": "abstract"
+    },
+    {
+      "id": "supej2020",
+      "title": "Supej et al. (2020): Asymmetries in Technique and Ground Reaction Forces Influence SL Performance",
+      "url": "https://doi.org/10.3390/app10207288",
+      "population": "9 elite SL skiers on a 20-gate course",
+      "method": "GNSS, inertial motion capture and pressure insoles",
+      "finding": "Technique and force asymmetries were related to asymmetries in performance measures.",
+      "limitations": "Small correlational sample; camera projection and differing course demands can mimic asymmetry.",
+      "access": "abstract"
+    },
+    {
+      "id": "zwoelfer2023",
+      "title": "Zwoelfer et al. (2023): Deep learning-based 2D keypoint detection in alpine ski racing",
+      "url": "https://www.sciencedirect.com/science/article/pii/S2772696723000157",
+      "population": "Regular skiing, out-of-balance and fall imagery in an injury-specific dataset",
+      "method": "Comparison of OpenPose, Mask-R-CNN, AlphaPose and DCPose",
+      "finding": "Detection was strongest in regular skiing and deteriorated with occlusion, blur and unusual positions.",
+      "limitations": "Does not validate this application's RTMPose model, angle estimates or coaching findings.",
+      "access": "abstract"
+    },
+    {
+      "id": "ostrek2019",
+      "title": "Ostrek et al. (2019): Are Existing Monocular 3D Motion Capture Approaches Ready for Deployment?",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6806076/",
+      "population": "6 competitive alpine skiers",
+      "method": "A skiing-specific monocular 3D model compared with calibrated stereophotogrammetry",
+      "finding": "Accuracy depended on the variable and camera viewpoint; the specialised model required explicit measurement validation.",
+      "limitations": "Results do not transfer to generic 2D tracking or imply clinical precision.",
+      "access": "full text"
+    },
+    {
+      "id": "debertin2026",
+      "title": "Debertin et al. (2026): A framework for measuring alpine skiing technique",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/42493866/",
+      "population": "26 expert instructors, 15 men and 11 women",
+      "method": "Full-body IMUs and principal component analysis of instructed movement variations",
+      "finding": "Lateral tilt, fore/aft movement, upper-body rotation and vertical movement can organise whole-body technique analysis.",
+      "limitations": "Instructor techniques, not GS/SL racing norms; no independently validated optimum technique.",
+      "access": "abstract and publisher excerpts"
+    }
+  ],
+  "entries": [
+    {
+      "id": "transition",
+      "title": "Transition coordination",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "body"
+      ],
+      "priority": 1,
+      "sources": [
+        "alhammoud2020",
+        "delhaye2025"
+      ],
+      "observation": "Describe visible flexion, extension and body movement between consecutive turns. Both flexed and extended transitions may be appropriate.",
+      "explanation": "Transition movements prepare the next turn. GS and SL differ in movement timing; several movement strategies are effective depending on course and terrain.",
+      "cue": "Test a continuous movement into the next turn, allowing the legs to adapt rather than forcing a fixed transition height.",
+      "drill": "With a coach, link moderate-speed turns while focusing only on a continuous transition, then review the next run.",
+      "counterexamples": "A rise or retraction is not inherently a fault. Terrain absorption and tactical redirection can change the pattern.",
+      "discipline_notes": {
+        "GS": "In GS, review how completion prepares the next longer shaping phase; both rising and retracted transitions may fit the terrain and line.",
+        "SL": "In SL, review the rapid exchange of leg roles and continuity into the next direction change, allowing for flushes, hairpins and delays."
+      },
+      "pattern_cues": {
+        "limited": "With your coach, test starting the body movement into the next turn sooner in an otherwise comparable sequence; allow the legs to adapt beneath you.",
+        "excessive": "Test a smaller vertical movement through the transition while preserving room for the legs to absorb terrain; compare the following turn.",
+        "inconsistent": "Choose a comparable gate sequence and practise one continuous transition intention; review whether the visible interruptions repeat.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "leg_coordination",
+      "title": "Leg flexion and extension",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "body"
+      ],
+      "priority": 2,
+      "sources": [
+        "alhammoud2020",
+        "delhaye2025"
+      ],
+      "observation": "Describe visible relative leg shortening/lengthening over a sequence without inferring ski pressure or anatomical side from screen side.",
+      "explanation": "The legs perform different roles during turning, and exchange roles during transition. Visible flexion does not establish muscle strength or loading.",
+      "cue": "Explore allowing the legs to change length independently as the turn develops; avoid trying to lock the outside knee straight.",
+      "drill": "Review slow-motion linked turns with a coach, tracking the visible length changes of each leg from transition to completion.",
+      "counterexamples": "Foreshortening and overlapping legs can create apparent flexion or asymmetry.",
+      "discipline_notes": {
+        "GS": "GS often includes longer periods of relatively stable outside-leg angles; this does not mean locking the knee or holding a static pose.",
+        "SL": "SL commonly involves faster knee flexion and extension; a GS timing template is not an appropriate target."
+      },
+      "pattern_cues": {
+        "limited": "Test allowing the inside leg to shorten as the turn develops, without forcing the other knee straight; confirm the leg roles with your coach.",
+        "excessive": "Review whether the visible shortening leaves you room to adapt in the following transition; test a less abrupt length change on matched terrain.",
+        "inconsistent": "Follow each leg through a complete pair of turns and practise a more continuous exchange of leg length rather than matching a fixed pose.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "lateral_alignment",
+      "title": "Inclination and angulation coordination",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear"
+      ],
+      "requires": [
+        "lateral"
+      ],
+      "priority": 2,
+      "sources": [
+        "yoshida2024",
+        "debertin2026"
+      ],
+      "observation": "Describe the changing projected alignment of legs, pelvis and trunk. No target angle or automatic banking diagnosis.",
+      "explanation": "Inclination and angulation contribute to coordinated turn shaping. Their useful combination depends on the forces, line and phase of the turn.",
+      "cue": "Explore the timing of pelvis and trunk movement with your coach, keeping the body responsive rather than chasing a larger angle.",
+      "drill": "Compare the same phase of several clearly visible turns and identify when lateral alignment begins to change.",
+      "counterexamples": "Side views, camera roll and body rotation invalidate frontal angle comparisons.",
+      "discipline_notes": {
+        "GS": "For GS, examine how projected alignment develops through the longer arc, rather than selecting the most inclined image.",
+        "SL": "For SL, rapid direction changes and gate interactions can alter apparent alignment; compare equivalent phases rather than peak lean alone."
+      },
+      "pattern_cues": {
+        "limited": "With your coach, test developing pelvis and trunk coordination earlier in the same turn phase, keeping the movement continuous rather than chasing peak lean.",
+        "excessive": "Test a smaller or later lateral movement on comparable turns; check whether it leaves more room to adapt at completion.",
+        "inconsistent": "Compare equivalent phases and practise one repeatable pelvis/trunk movement intention on matched gates, without targeting a numeric angle.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "fore_aft",
+      "title": "Fore-aft movement and recovery",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "side"
+      ],
+      "requires": [
+        "skis"
+      ],
+      "priority": 1,
+      "sources": [
+        "falda2017",
+        "debertin2026"
+      ],
+      "observation": "Describe sustained visible movement of pelvis/trunk relative to boots and skis, especially recovery into the next turn. Never infer plantar pressure.",
+      "explanation": "Fore-aft organisation is dynamic. The pressure pattern changes through the turn, so a single hips-behind-boots image does not diagnose poor balance.",
+      "cue": "Focus on recovering a usable stance for the next turn while allowing the ankles, knees and hips to adapt together.",
+      "drill": "Review a side-view sequence from completion through the next initiation with your coach, following the pelvis relative to the boots.",
+      "counterexamples": "Transition retraction, terrain changes and perspective can create a temporarily aft-looking position.",
+      "discipline_notes": {
+        "GS": "For GS, follow recovery across completion and the next initiation; measured plantar loading is phase- and slope-dependent.",
+        "SL": "For SL, a short retracted transition can look aft in a still frame; evaluate what happens as the next turn develops."
+      },
+      "pattern_cues": {
+        "limited": "Focus on recovering the feet and pelvis into a usable relationship before the next turn develops; review a side-view sequence rather than a still frame.",
+        "excessive": "Test a smaller fore-aft excursion between completion and initiation, while allowing terrain absorption and ankle movement.",
+        "inconsistent": "Track pelvis-to-boot movement through several transitions and work with your coach on a repeatable recovery into the next turn.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "trunk",
+      "title": "Trunk and leg coordination",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "body"
+      ],
+      "priority": 3,
+      "sources": [
+        "debertin2026",
+        "alhammoud2020"
+      ],
+      "observation": "Describe repeated visible trunk movement relative to leg movement. Do not claim a measured axial rotation angle.",
+      "explanation": "Trunk and leg movement are coordinated across several planes. Apparent rotation depends on the camera and cannot be quantified as 3D rotation here.",
+      "cue": "Test keeping the trunk movements purposeful while the legs adapt beneath you; review whether this improves the following transition.",
+      "drill": "In coach-supervised moderate-speed turns, use a single focus on the relationship between the chest and the changing leg direction.",
+      "counterexamples": "Gate blocking, changing view, terrain and intentional tactical movement can move the trunk.",
+      "discipline_notes": {
+        "GS": "For GS, assess how trunk movement relates to the longer leg and pelvis movement sequence under the visible course demands.",
+        "SL": "For SL, consider gate blocking and rapid leg-direction changes before interpreting trunk motion as unnecessary rotation."
+      },
+      "pattern_cues": {
+        "limited": "With your coach, explore whether allowing the legs to change direction more independently gives the trunk room to follow the intended line.",
+        "excessive": "Test keeping the chest movement quieter while the legs change direction; preserve any purposeful gate-blocking or terrain movement.",
+        "inconsistent": "Choose one comparable sequence and focus on a consistent relationship between chest movement and leg direction changes.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "redirection",
+      "title": "Ski redirection and turn shaping",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "skis"
+      ],
+      "priority": 2,
+      "sources": [
+        "reid2020",
+        "delhaye2020"
+      ],
+      "observation": "Describe visible ski direction changes across multiple frames and their context. Spray is insufficient evidence of a skid or error.",
+      "explanation": "Skidding and carving can be combined intentionally. Their performance value depends on line, speed, snow and gate demands.",
+      "cue": "With your coach, assess whether the chosen redirection prepares the next gate and whether a smoother or more deliberate change is useful.",
+      "drill": "Review ski direction before and after a visible gate, then test one line intention on a comparable course section.",
+      "counterexamples": "Do not penalise deliberate pivoting, stivoting or speed control; do not calculate ski edge angle or energy loss.",
+      "discipline_notes": {
+        "GS": "For GS, interpret visible redirection alongside terrain, approach line and preparation of the following gate.",
+        "SL": "SL research documents variable early skidding and later carving. Purposeful redirection must not be treated as an automatic fault."
+      },
+      "pattern_cues": {
+        "limited": "Check with your coach whether a more deliberate early ski-direction change would better prepare the next gate under these course conditions.",
+        "excessive": "On a comparable section, test a smaller or more gradual ski-direction change and review whether it still prepares the following gate.",
+        "inconsistent": "Choose an explicit line intention before the repeat run, then compare the timing of visible ski-direction changes at equivalent gates.",
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "rhythm",
+      "title": "Turn rhythm",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "timing"
+      ],
+      "priority": 3,
+      "sources": [
+        "alhammoud2020",
+        "delhaye2020"
+      ],
+      "observation": "Describe repeated timing variation only across comparable turns. Manual edge markers are required for precise phase claims.",
+      "explanation": "Turn timing reflects course demands and movement organisation. SL combinations and terrain changes legitimately alter rhythm.",
+      "cue": "Choose a comparable sequence with your coach and focus on connecting the transitions smoothly rather than forcing every turn to take the same time.",
+      "drill": "Replay a marked sequence at reduced speed and compare its transition rhythm with the gate pattern.",
+      "counterexamples": "Flushes, hairpins, delays, terrain and changing gate spacing make equal turn duration inappropriate.",
+      "discipline_notes": {
+        "GS": "For GS, compare matched gate spacing and terrain; a longer shaping phase can be intentional.",
+        "SL": "For SL, course combinations impose different rhythms. Compare open gates separately from flushes, hairpins and delays."
+      },
+      "pattern_cues": {
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "line",
+      "title": "Gate approach and connected turns",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "skis",
+        "gates"
+      ],
+      "priority": 1,
+      "sources": [
+        "spoerri2018",
+        "delhaye2020",
+        "supej2011"
+      ],
+      "observation": "Describe the visible relationship between successive turns and marked gates. No optimal-line, world-distance or speed-loss claim.",
+      "explanation": "Line choice balances path length and speed preservation. A turn also changes the entry conditions for the next one.",
+      "cue": "Evaluate the next gate as well as the current turn with your coach before changing the initiation point or line.",
+      "drill": "Review two connected, marked turns and select one line intention for a repeat run under comparable conditions.",
+      "counterexamples": "No gate-to-turn one-to-one assumption in SL. Uncalibrated perspective cannot determine distances or the fastest line.",
+      "discipline_notes": {
+        "GS": "GS research supports several line strategies; preservation of entry speed and path length interact.",
+        "SL": "SL line assessment must account for gate combinations and the next turn; the tightest arc is not automatically the fastest."
+      },
+      "pattern_cues": {
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    },
+    {
+      "id": "asymmetry",
+      "title": "Repeated differences between turns",
+      "disciplines": [
+        "GS",
+        "SL"
+      ],
+      "views": [
+        "front_rear",
+        "side"
+      ],
+      "requires": [
+        "comparison"
+      ],
+      "priority": 3,
+      "sources": [
+        "supej2020",
+        "ostrek2019"
+      ],
+      "observation": "Describe repeated differences with evidence from several comparable turns on each side. Screen side is not anatomical left/right.",
+      "explanation": "Repeated technique differences can be useful coaching information, but terrain, course setting and projection can produce similar appearances.",
+      "cue": "Check whether the difference persists on comparable turns and views before choosing a side-specific technical focus.",
+      "drill": "With your coach, compare repeated turns on matched terrain and review whether the same movement difference remains.",
+      "counterexamples": "Do not infer weakness, injury, limb dominance or pressure asymmetry from projected body movement.",
+      "discipline_notes": {
+        "GS": "For GS, match the terrain, approach and phase before comparing turns with different screen-side lean.",
+        "SL": "SL asymmetry research suggests possible performance relevance, but different gate combinations can produce appropriate movement differences."
+      },
+      "pattern_cues": {
+        "coordinated": "Keep this coordinated movement intention on comparable turns, and review with your coach whether it remains effective as the terrain or gate demands change."
+      }
+    }
+  ]
+}

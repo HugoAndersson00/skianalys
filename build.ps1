@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 $report = Join-Path $build "selftest.txt"
 Remove-Item $report -ErrorAction SilentlyContinue
 $exe = Join-Path $dist "Skianalys\Skianalys.exe"
-$test = Start-Process $exe -ArgumentList "--self-test", "`"$report`"" -PassThru -Wait
+$test = Start-Process $exe -ArgumentList "--self-test", "`"$report`"" -WindowStyle Hidden -PassThru -Wait
 $result = Get-Content $report -ErrorAction SilentlyContinue
 if ($test.ExitCode -ne 0 -or -not "$result".StartsWith("ok")) { throw "Self-test failed: $result" }
 Write-Host "Self-test: $result"

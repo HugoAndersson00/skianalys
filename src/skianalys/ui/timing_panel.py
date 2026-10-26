@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -22,8 +23,16 @@ from PySide6.QtWidgets import (
 from skianalys.core.runinfo import DISCIPLINES, RunInfo
 from skianalys.core.timing import split_table, timed_span, turn_summary
 from skianalys.ui.document import ClipDocument
+from skianalys.ui.theme import is_dark
 
-KEY_HINT = "S start · G gate · F finish · E edge change · M mark · Ctrl+←/→ jump"
+# (kind, button text, key, what it marks): buttons for the mouse, keys while stepping.
+MARKER_BUTTONS = (
+    ("start", "Start", "S", "the start"),
+    ("gate", "Gate", "G", "a gate (numbered automatically)"),
+    ("finish", "Finish", "F", "the finish"),
+    ("edge", "Edge", "E", "an edge change (the start of a turn)"),
+    ("mark", "Mark", "M", "a moment of your choice"),
+)
 
 
 def seconds(value: float | None, sign: bool = False) -> str:
@@ -37,6 +46,7 @@ class TimingPanel(QWidget):
     marker_menu_requested = Signal(str, QPoint)  # marker id, global position
     compare_requested = Signal()
     export_requested = Signal()
+    marker_requested = Signal(str)  # a marker kind, for the frame on screen
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -63,13 +73,23 @@ class TimingPanel(QWidget):
         self.discipline.activated.connect(self._store_run)
         self.discipline.lineEdit().editingFinished.connect(self._store_run)
 
-        hint = QLabel(KEY_HINT)
+        marker_row = QHBoxLayout()
+        marker_row.setSpacing(4)
+        for kind, text, key, what in MARKER_BUTTONS:
+            button = QPushButton(f"{text} ({key})")
+            button.setToolTip(f"Mark {what} on the frame on screen ({key})")
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            button.clicked.connect(lambda _=False, k=kind: self.marker_requested.emit(k))
+            marker_row.addWidget(button)
+        hint = QLabel("Ctrl+← / Ctrl+→ jumps between markers; drag them on the timeline.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: palette(mid);")
+        hint.setStyleSheet("color: palette(placeholder-text);")
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Marker", "Time", "Split", "Elapsed"])
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(self.fontMetrics().height() + 10)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -100,6 +120,8 @@ class TimingPanel(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addSpacing(4)
+        layout.addLayout(marker_row)
         layout.addWidget(hint)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.summary)
@@ -163,7 +185,7 @@ class TimingPanel(QWidget):
                 if m.kind in ("start", "gate", "finish") and c in (0, 3):
                     item.setFont(bold)
                 if m.kind == "edge":
-                    item.setForeground(QColor(150, 120, 0))
+                    item.setForeground(QColor("#f2b705") if is_dark() else QColor(150, 120, 0))
                 self.table.setItem(r, c, item)
         self.summary.setText(self._summary(markers))
 

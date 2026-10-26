@@ -12,6 +12,7 @@ from skianalys.core.analysis.turns import Turn
 from skianalys.core.markers import Marker
 from skianalys.core.pose.processing import Series
 from skianalys.ui.pose_view import LEFT_COLOR, RIGHT_COLOR
+from skianalys.ui.theme import is_dark
 
 GROUPS = {"lean": "Lean °", "knee": "Knees °", "hip": "Hips °"}
 COLORS = {
@@ -21,6 +22,13 @@ COLORS = {
     "Inside knee": QColor("#00897b"),
     "Left hip": LEFT_COLOR,
     "Right hip": RIGHT_COLOR,
+}
+# Lighter shades of the same colours for the dark theme.
+DARK_COLORS = {
+    "Inclination": QColor("#ce93d8"),
+    "Angulation": QColor("#81c784"),
+    "Outside knee": QColor("#f48fb1"),
+    "Inside knee": QColor("#4db6ac"),
 }
 TURN_TINTS = {"left": QColor(41, 182, 246, 28), "right": QColor(255, 112, 67, 28)}
 SPAN = 1e4  # bands and gate lines reach far beyond any angle
@@ -96,12 +104,10 @@ class AnglePanel(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        pal = self.palette()
-        self.text_color = pal.color(QPalette.ColorRole.WindowText)
         self.readout = QLabel()
         self.readout.setTextFormat(Qt.TextFormat.RichText)
         self.graphs = pg.GraphicsLayoutWidget()
-        self.graphs.setBackground(pal.color(QPalette.ColorRole.Base))
+        self._take_palette()
         self.graphs.setMinimumHeight(150)
         self.playhead = PlayheadOverlay(self.graphs)
         layout = QVBoxLayout(self)
@@ -113,6 +119,7 @@ class AnglePanel(QWidget):
         self.series: list[Series] = []
         self.turns: list[Turn] = []
         self.plots: dict[str, pg.PlotItem] = {}
+        self.markers: list[Marker] = []
         self.gate_lines: list[tuple[pg.PlotItem, pg.GraphicsObject]] = []
         self.frame = 0
         # Redrawing the plots costs more than a video frame lasts, so playback updates are
@@ -126,7 +133,29 @@ class AnglePanel(QWidget):
         self.set_data(None, [], [])
 
     def color(self, series: Series) -> QColor:
+        if self.dark and series.name in DARK_COLORS:
+            return DARK_COLORS[series.name]
         return COLORS.get(series.name, self.text_color)
+
+    def _take_palette(self) -> None:
+        pal = self.palette()
+        self.text_color = pal.color(QPalette.ColorRole.WindowText)
+        self.dark = is_dark(pal)
+        self.axis_color = pal.color(QPalette.ColorRole.PlaceholderText)
+        self.graphs.setBackground(pal.color(QPalette.ColorRole.Base))
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange:  # the theme changed: redraw in it
+            # Later, not inside the theme change: rebuilding the plots deletes graphics
+            # items Qt may still be updating, which crashes.
+            QTimer.singleShot(0, self._redraw_in_palette)
+
+    def _redraw_in_palette(self) -> None:
+        self._take_palette()
+        if self.series:
+            self.set_data(self.times, self.series, self.turns)
+            self.set_markers(self.markers)
 
     def set_data(self, times: np.ndarray | None, series: list[Series], turns: list[Turn]) -> None:
         self.graphs.clear()
@@ -147,6 +176,9 @@ class AnglePanel(QWidget):
         for row, group in enumerate(groups):
             plot = self.graphs.addPlot(row=row, col=0)
             plot.setLabel("left", GROUPS[group])
+            for axis in ("left", "bottom"):  # in the theme's colours
+                plot.getAxis(axis).setPen(self.axis_color)
+                plot.getAxis(axis).setTextPen(self.axis_color)
             plot.showGrid(x=True, y=True, alpha=0.2)
             plot.setMouseEnabled(x=True, y=False)
             plot.setClipToView(True)
@@ -183,6 +215,7 @@ class AnglePanel(QWidget):
 
     def set_markers(self, markers: list[Marker]) -> None:
         """Gates and start/finish as dashed lines, to relate the curves to the course."""
+        self.markers = list(markers)
         for plot, line in self.gate_lines:
             plot.removeItem(line)
         self.gate_lines.clear()

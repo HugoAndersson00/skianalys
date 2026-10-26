@@ -13,6 +13,8 @@ from pathlib import Path
 
 import av
 
+from skianalys.core.garmin.alignment import CaptureMetadata
+
 
 @dataclass(frozen=True)
 class ClipInfo:
@@ -23,6 +25,8 @@ class ClipInfo:
     time_base: Fraction
     pts: tuple[int, ...]  # presentation timestamps in display order, one per frame
     keyframes: tuple[int, ...] = ()  # indices of keyframes, the only places a seek can land
+
+    capture: CaptureMetadata | None = None
 
     def keyframe_before(self, index: int) -> int:
         """Index of the keyframe at or before ``index`` (where decoding must start)."""
@@ -97,4 +101,5 @@ def probe(path: str | Path) -> ClipInfo:
             time_base=stream.time_base,
             pts=tuple(pts),
             keyframes=tuple(i for i, p in enumerate(pts) if p in key_pts),
+            capture=CaptureMetadata.from_tags(container.metadata, stream.metadata),
         )
