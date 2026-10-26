@@ -222,38 +222,29 @@ angles are 2D, in the image: compare runs filmed from the same spot.
 
 ### GS and SL feedback
 
-Open **Analysis > Feedback** or use **Feedback** in the toolbar. The panel can float as
-a separate window. Confirm GS/SL, the view (front/rear, side, or mixed) and the whole
-video or current loop under **More > Analysis options**. Track the skier, then use
-**Quick review** for an offline summary of tracking, turn timing and review moments. E markers correct turn boundaries; G markers add
-gate context. Side or mixed footage without confirmed turns uses short time windows.
+Open **Analysis > Feedback** or use **Feedback** in the toolbar. Confirm GS/SL; the camera
+view is detected per turn (override it if needed), and the range and course context are
+under **More > Analysis options**. After tracking, the app measures every turn phase by
+phase from the skeleton (inclination, apex timing, angulation and its retention, shoulder
+tilt, long leg/short leg, stance, release type and speed, hands, upper/lower body
+separation, and from the side fore-aft position) and compares turns to each side.
 
-**More > AI settings** accepts your own OpenAI API key (separate API billing) and a configurable
-vision model, initially `gpt-6-astra`. Keys stay in memory unless you choose Windows
-Credential Manager. **Get AI feedback** sends timestamped original images and the
-course context you entered. Audio, athlete metadata, filenames and Garmin data are
-excluded; images can still identify a person or location. Nothing uploads automatically.
-Requests use `store=false`; this does not eliminate OpenAI abuse-monitoring retention.
-Approximate cost appears before analysis; hover over it for image and request counts.
+**Measured review** (offline) turns these measurements into 2–3 things to work on and
+1–2 strengths using a ski-racing biomechanics knowledge base: measured evidence, the turns
+that show it, mechanism and effect, a cue, a drill and a progression, with root causes
+ranked first. **Get AI coaching** sends key frames, the measurements and your course
+context to OpenAI in one request (default model `gpt-6-luna`, about a cent per run): the AI
+checks each finding on the frames, adds what the skeleton cannot see, maps screen sides to
+the athlete's own left and right and writes the coaching. Any number it quotes must match a
+measurement. Use your own API key under **More > AI settings**; keys stay in memory unless
+you choose Windows Credential Manager. Audio, athlete metadata, filenames and Garmin data
+are excluded; images can still identify a person or location. Requests use `store=false`.
 
-The Report tab highlights coaching suggestions and strengths, including individual
-observations even when a recurring pattern cannot be established. Evidence links seek or loop the corresponding video. Findings have
-observable evidence, a research explanation and a coaching cue to test. **More > Research and sources**
-contains the studies, sample populations and limitations. The system does not infer
-ski pressure, true 3D angles, injury risk or an overall technique score from 2D tracking.
-Mixed-view observations remain tentative. A single incident is not a repeated priority.
-
-Reports and setup are saved beside the video in `<video>.skianalys.feedback.json`,
-separately from timing and tracking data. Changed inputs mark reports outdated.
-Cancellation preserves completed batches; retry unchanged inputs to resume. A request
-already sent can still incur API charges. Quick review never replaces a completed
-AI report; use **More > Show AI results** to return to it. Saved reports remain readable
-without internet access. Empty AI results explain why no coaching was produced and
-include the offline review. Errors remain visible until settings change or you retry.
-
-Feedback is experimental: independent racing-coach validation is still required.
-See [the research and evaluation dossier](docs/FEEDBACK.md) for the evidence model,
-validation protocol, implementation limits and reproducible offline checks.
+Reports are saved beside the video in `<video>.skianalys.feedback.json`; changed tracking,
+markers or setup mark an AI report outdated. Measurements are 2D projections and the
+thresholds are coaching heuristics, not validated norms. See
+[docs/FEEDBACK.md](docs/FEEDBACK.md) for the measurement model, knowledge base, AI checks
+and limits.
 
 Markers, run details and vertical references are saved automatically next to the video as
 `<video name>.skianalys.json`; tracking results and camera motion as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON

@@ -1,196 +1,232 @@
-# GS and SL feedback: research, behaviour and evaluation
+# GS and SL feedback: measurement, biomechanics and AI coaching
 
-## Status and intended use
+## Status
 
-The feedback panel is implemented for single-run coaching review. It combines local
-video evidence with optional OpenAI visual observations. It is **experimental**:
-software tests do not establish the accuracy of coaching judgements. Independent
-evaluation by two racing coaches has not been completed. Do not advertise the planned
-90% observation-accuracy target as an achieved result.
+The feedback panel coaches a single run from its video. It has three layers:
 
-## Scientific basis
+1. **Measure.** The app measures every turn, phase by phase, from the 2D skeleton
+   (`core/feedback/biomech/`).
+2. **Interpret.** Biomechanics rules and a knowledge base turn the measurements into
+   ranked faults and strengths. This is the offline **Measured review**.
+3. **Coach.** One optional AI request checks those findings on key frames, adds what the
+   skeleton cannot see and writes the final coaching (`core/feedback/coach.py`).
 
-The packaged dossier is `src/skianalys/core/feedback/knowledge.json`. It records each
-paper's population, measurement method, finding, limitations, original link and
-whether the available evidence was full text or abstract/publisher excerpts. The app
-ships paraphrased summaries, rather than copies of copyrighted papers. The Research
-tab presents the dossier offline; following a source link opens the original article.
+Every report gives two or three things to work on and one or two strengths. Measurements
+are image projections and the thresholds are coaching heuristics, set by judgement and
+checked on team footage. They are not validated norms, so check findings against the video.
+Independent evaluation by racing coaches is still pending (protocol below).
 
-The main research-to-feature mappings are:
+## 1. Measurement
 
-| Research | What it supports | What it does not establish |
+### Turns and phases
+
+- **Turns.** A turn runs from one edge change to the next. Edge changes come from the
+  clip's edge markers (E) when there are at least two in the range. Otherwise they come
+  from the inclination's sign changes (`core/analysis/turns.py`).
+- **Phases.** The apex is the frame of peak inclination. The steering phase spans 15% of
+  the turn on each side of it, but does not start before the inclination reaches half its
+  peak. Initiation comes before steering and completion after it. The transition is
+  ±0.15 s around the edge change that ends the turn (`biomech/phases.py`).
+
+### Camera view per turn
+
+Training footage changes view as the skier passes, so the view is decided per turn
+(`biomech/views.py`). Two cues are used:
+
+- **Lean swing.** Lateral lean only shows from the front or rear. There the turn's peak
+  inclination exceeds 25°; from the side it stays under 15°.
+- **Shoulder width.** The shoulder width relative to torso length (above 0.55 frontal,
+  below 0.45 side) confirms the view. Upper-body rotation also narrows it, so it never
+  decides the view on its own.
+
+The pose model reports a face from behind as well, so the face is not a cue. The view can
+be overridden for the whole selection (Front or rear / Side).
+
+### Features (`biomech/features.py`)
+
+Each feature declares the views that can show it, and a value outside those views is not
+used. From the front the knees flex toward the camera, so knee angles and fore-aft
+position are side-view only. Turns with less than 50% reliable body detections keep only
+their duration. Inside/outside follow the lean, so the pose model's left/right labels are
+never trusted.
+
+| Feature | Views | Meaning |
 | --- | --- | --- |
-| [Alhammoud et al., 2020](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.00056/full) | Distinct GS/SL leg movement timing and inside/outside roles | An optimal joint-angle template for an individual |
-| [Delhaye et al., 2025](https://pubmed.ncbi.nlm.nih.gov/40534126/) | GS force modulation across turn and switch | Pressure or forces inferred from a skeleton |
-| [Supej et al., 2011](https://pubmed.ncbi.nlm.nih.gov/20626704/) | SL energy-performance relationships in the studied section | A universal instruction to increase or reduce loading |
-| [Falda-Buscaiot et al., 2017](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0176975) | Phase- and slope-dependent plantar loading | Pressure distribution from visible hip position |
-| [Spoerri et al., 2018](https://pubmed.ncbi.nlm.nih.gov/29582711/) and [Delhaye et al., 2020](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.589257/full) | Interaction of entrance speed, energy and line strategy | The fastest line or time lost from uncalibrated images |
-| [Reid et al., 2020](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2020.00025/full) | Contextual combinations of redirection, skidding and carving | Every skid is an error; spray proves poor carving |
-| [Yoshida and Yuki, 2024](https://www.jstage.jst.go.jp/article/jrobomech/36/5/36_1243/_article/-char/en) | Coordinated movement in a steep GS gate section | Greater angulation is always better |
-| [Supej et al., 2020](https://doi.org/10.3390/app10207288) | Potential coaching relevance of repeated asymmetries | Injury, weakness or limb dominance from video |
-| [Zwoelfer et al., 2023](https://pubmed.ncbi.nlm.nih.gov/41868559/) and [Ostrek et al., 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6806076/) | Need for visibility checks and system-specific validation | Published accuracy automatically applies to RTMPose |
-| [Debertin et al., 2026](https://pubmed.ncbi.nlm.nih.gov/42493866/) | A whole-body organisation of technique dimensions | Instructor movement patterns are GS/SL racing norms |
+| Peak inclination, apex timing, inclination at a third of the turn | frontal/oblique | Edge-angle build-up and its timing |
+| Angulation at apex / in completion, angulation retention | frontal/oblique | Edge angle from angulation, and whether it is held relative to inclination while the turn is loaded |
+| Shoulder tilt / inclination | frontal/oblique | Shoulders banking with the legs |
+| Inside/outside leg length | frontal/oblique | Long leg / short leg |
+| Stance width | frontal/oblique | Hip widths between the ankles |
+| Edge change rate, leg length change in transition | frontal/oblique | Speed and type of release (extension vs flexion/retraction) |
+| Inside/outside hand height, hand width, hand motion | frontal/oblique | Hand carriage relative to the trunk |
+| Separation index | frontal/oblique | Upper-body lean spread over leg lean spread |
+| Fore-aft hip position, knee angle, shank angle | side | Back seat, flexion, ankle flexion |
 
-The catalogue also has topics a coach looks at first: hands and pole plant, upper/lower
-body separation, edge engagement at the top of the turn, stance width, balance on the
-outside ski and SL gate clearing. Where a study applies it is cited. Otherwise the entry
-is marked `"basis": "coaching practice"`, and the app says so instead of citing a paper.
+Run summaries give each feature's mean and spread, and the left- and right-leaning means
+for symmetry.
 
-Each finding's title, reason, cue and drill are written by the model for the skier in the
-video. They are **coaching interpretations**, not interventions validated by these
-papers. The catalogue's own cue and drill are used only when the model leaves one out.
-Small samples, predominantly elite populations, historic equipment, course differences
-and associations rather than causation limit generalisation. No universal angle
-thresholds or composite technique score are used.
+## 2. Biomechanics knowledge and rules
 
-## Evidence and interpretation
+`core/feedback/biomechanics.json` holds 15 technical elements:
 
-The pure-Python feedback package owns contracts, quality checks, sampling, validation,
-source selection, ranking and persistence. The UI owns playback navigation, user setup,
-credentials and job lifecycle. The cloud adapter receives only the analysis context,
-eligible local evidence, curated knowledge entries and selected images.
+- edge build-up and pressure timing;
+- angulation;
+- angulation retention;
+- upper/lower body separation;
+- long leg/short leg;
+- stance;
+- release and edge change;
+- hands and arms;
+- rhythm;
+- symmetry;
+- fore-aft and ankle flexion;
+- pole touch;
+- carving vs skidding;
+- gate clearing (SL);
+- line.
 
-- Actual video presentation timestamps drive durations and sampling. A sample includes
-  its frame index and original timestamp. The source video is not modified.
-- Raw body coverage and interpolation are distinct. A confident interpolated point is
-  not counted as a raw detection. Obvious shape discontinuities and very small bodies
-  reduce geometric eligibility. These are conservative engineering heuristics, not a
-  calibrated error model; plausible but incorrect tracking can still pass them. Long
-  video-frame intervals also count as gaps even when both endpoint detections are good.
-- Initial body-quality gates use 80% raw coverage, 90% usable geometry and no raw gap
-  above 0.12 seconds for a Supported evidence label. Below 30% coverage or geometry,
-  the sequence is Not assessable and is not sent to the cloud.
-- Manual edge markers establish turn intervals. Without them, front/rear footage can
-  supply estimated **body-transition** boundaries. Side or mixed footage uses short
-  overlapping time windows. Partial first/last turns remain time windows. An automatic
-  boundary is never described as a measured ski edge change or unloading event.
-- A supplied vertical reference enables front/rear **projected** lean measures. The
-  hip/trunk body reference is not measured COM. Side views can show projected knee
-  included-angle percentiles: 180 degrees means straight, not zero flexion. Tracked
-  legs A/B are not verified anatomical left/right or inside/outside labels.
-- The view is confirmed for the selected range. With mixed footage the model reports
-  a view for each observation, but findings remain Tentative; its own view prediction
-  cannot upgrade the evidence to Supported. Split a clip into clearer ranges for more
-  controlled analysis. This version does not reconstruct 3D motion or auto-calibrate
-  the slope, camera or ski edges.
-- The model is prompted as a race coach. It works through a GS or SL checklist and returns
-  the two to five findings that matter most. Each finding has a kind (strength or
-  improvement), a confidence (high, medium or low), a specific title, the observation,
-  why it matters, a cue for the next run and a drill.
-- Findings require an applicable knowledge entry and references to frames actually
-  sampled in their batch. Measurement IDs must exist. All of the model's prose is
-  rejected if it contains a quantity with a unit (degrees, percent, speed, seconds,
-  distance, newtons, kilograms), injury or medical terms, 3D claims or centre of mass.
-  Ordinary coaching language such as "pressure the outside ski" or "more edge angle"
-  is accepted. Research explanations and citations come from the local catalogue.
-  These checks constrain output but cannot prove the truth of a visual observation.
-- A finding is Supported only when the model's confidence is high and every referenced
-  sequence has Supported body evidence. Otherwise it is Tentative. Inside/outside-leg
-  interpretations and mixed views stay Tentative. Rhythm findings require manual
-  turn boundaries. Gate-line observations require marked gates and visible skis.
-  Asymmetry requires a fixed view, explicit comparable-turn confirmation and multiple
-  complete turns on both screen sides.
-- Batches cover different segments of one run, so a later batch's finding with the same
-  topic and kind as an earlier one is merged into it: one finding citing both, keeping
-  the earlier ID and the higher-confidence description. Supported only if both were.
-- After the image batches, one text-only request writes the coach's summary from the
-  accepted findings: an overall read, up to three priorities in the order to work on
-  them, strengths and a plan for the next run. It may cite only accepted finding IDs of
-  the right kind; summary text with invented quantities is dropped.
-- Without a summary, priorities fall back to findings repeated in at least three
-  non-overlapping sequences, ranked by evidence quality, recurrence and catalogue
-  priority. Overlapping time windows count once.
+Each element states:
 
-## Cloud, cancellation and saved data
+- the mechanical principle;
+- its GS and SL specifics;
+- the fault (mechanism, then effect on the ski and on time);
+- the strength;
+- likely causes (other elements);
+- a cue, a drill and a progression;
+- what to look for in frames;
+- the cited studies, from the research dossier in `knowledge.json`, or "coaching practice"
+  where no study applies;
+- its measurement rules.
 
-The OpenAI adapter uses `responses.create`, a strict JSON schema derived from Pydantic, no tools,
-`store=false`, medium reasoning for supported GPT models, an 8,000-token output limit
-per image batch (3,000 for the summary) and no automatic retries. Incomplete responses are checked before JSON parsing and
-produce a persistent, actionable error. Default model:
-`gpt-6-astra`; a different accessible vision model can be entered in settings. Model
-availability and cost depend on the user's account. See the official [vision guide](https://developers.openai.com/api/docs/guides/images-vision),
-[structured output guide](https://developers.openai.com/api/docs/guides/structured-outputs)
-and [data controls](https://developers.openai.com/api/docs/guides/your-data).
+The last four elements have no measurement rules; the AI judges them from the frames.
 
-Requests run sequentially in batches of up to four sequences: twelve chronological
-samples per sequence plus a wider context image. Samples are padded skier crops down
-to at most 768 pixels on the long side; context images are at most 1280 pixels. Small
-originals are not enlarged for analysis. JPEGs contain no source filenames or metadata.
-Audio, run identity metadata and Garmin readings are not sent. Images and voluntarily
-entered context can themselves reveal a person or location. The final summary request
-sends only the discipline, course notes and accepted findings as text.
+### How the rules score (`biomech/rules.py`)
 
-The displayed estimate uses the default model's documented USD 10/M input and USD 50/M
-output rates, or Luna USD 0.10/M input and USD 0.50/M output, checked on 26 October 2026, a generous image/text allowance, and maximum
-output allocation, including the summary request. It is an estimate, not a spending cap; actual image tokens, reasoning,
-caching and future prices can differ. Custom-model rates are not guessed. Token usage
-and the actual returned model are recorded in reports. Responses are not intentionally
-persisted at the provider, but abuse monitoring and other documented exceptions can
-retain content. There is no claim of zero data retention.
+- **Scores.** Each rule scores the element 0–1 between a "bad" and a "good" value:
+  per turn, as a range, as turn-to-turn spread, or as a left/right difference.
+  Discipline-specific values override the defaults. An element's score is its weakest
+  rule's.
+- **Faults and strengths.** A score below 0.45 is a fault, and from 0.75 a strength.
+  Ranking weighs the score, the element's weight and how many turns were measured.
+- **Root causes.** A fault whose cause is also a fault is marked as a symptom, and its
+  cause is ranked up.
+- **Side differences.** A side difference is attributed to the element its measurement
+  belongs to. For example, an inside hand that drops only in right-leaning turns becomes
+  "Inside hand drops in right-leaning turns" when that side is itself in the fault range,
+  or "…weaker in left-leaning turns" when both sides are acceptable.
+- **Minimum content.** There are always three fault candidates and two strength
+  candidates. When nothing is clearly wrong or right, the weakest or strongest elements
+  fill in as *relative* items. These are worded as room to improve and never claim a
+  fault.
 
-The cancellable async request runs inside a QThread. Cancellation interrupts pending
-HTTP work and prevents subsequent batches; already submitted requests may incur costs.
-Each completed batch is checkpointed. A report stays partial until its summary exists.
-Retry unchanged inputs resumes a partial report without requesting completed batches
-again; when only the summary failed, the retry sends just the summary request. Changing inputs discards eligibility for
-that checkpoint and marks the previous report outdated. A previous completed report
-is kept separately from a partial attempt. No API call is made when opening a report,
-changing context, viewing evidence or running tests.
+## 3. AI coaching (`core/feedback/coach.py`)
 
-`<video>.skianalys.feedback.json` stores context, the latest report and an optional partial
-checkpoint through an atomic file replacement. It does not migrate the existing timing
-or pose files. An input fingerprint covers video size/mtime, timestamps, tracking,
-edge/gate markers, vertical references, context, requested model and analysis/prompt/
-catalogue versions. Athlete identity and Garmin data are deliberately excluded.
-Deliberately replacing a video while preserving both size and mtime is outside this
-fingerprint's guarantees. Corrupt or newer feedback files are left untouched; rename
-them to enable a fresh save. Playback and local evidence remain available.
+### The request
 
-Keys are held in memory unless the user opts into Windows Credential Manager. The app
-uses its Windows vault backend explicitly and never falls back to a plaintext keyring.
-No key is stored in QSettings, a sidecar, or a diagnostic error message.
+- **One request per run** with a strict JSON schema, `store=false`, no tools and no
+  automatic retries. The default model is `gpt-6-luna`.
+- **Frames.**
+  - Up to eight turns, the candidates' evidence turns first.
+  - Each turn gets three skier crops (mid-initiation, apex, mid-completion, up to 768 px).
+  - Two wide context images (up to 1280 px).
+- **Text.** The measured turns, the run summary, the candidates (F1–F3, S1–S2), the
+  relevant knowledge elements, and the course notes.
 
-## Reproducible software verification
+### What the AI is asked to do
+
+1. Decide whether the skier faces toward or away from the camera, so screen sides become
+   the athlete's own (from the front, screen left is the athlete's right).
+2. Confirm, adjust or reject each candidate against the frames, with a reason.
+3. Add visual-only findings, with confidence capped at medium.
+4. Coach root causes first.
+5. Write the summary, 2–3 things to work on and 1–2 strengths (the schema enforces both
+   counts), and a next-run focus.
+
+### Checks before display
+
+- **Known elements only.** Items naming an unknown element are dropped, and turn numbers
+  that don't exist are removed.
+- **Numbers.** Any number with a unit must match a measurement of the same kind of unit
+  (degrees, %, torso lengths, seconds…). Otherwise its sentence is removed and the item's
+  confidence lowered. Sentences with medical or injury claims are removed.
+- **Filling in.** Measured items fill in if the checked output falls short.
+
+The AI report is stored next to the measured review, which stays available offline. On
+two team SL clips a run used about 14–19k input and 3k output tokens.
+
+## Privacy, cost and storage
+
+- **Privacy.** Key frames, measurements and course context are sent only when the user
+  clicks **Get AI coaching**. Audio, athlete metadata, filenames and Garmin data are
+  excluded, but images can still identify a person or place. Keys stay in memory unless
+  the user opts into Windows Credential Manager, and they are never written to QSettings
+  or a sidecar.
+- **Estimate.** The displayed estimate is generous (1,200 tokens per image, 6,000 text
+  tokens, maximum output). It is not a spending cap.
+- **Storage.**
+  - `<video>.skianalys.feedback.json` (schema version 2) stores the setup, the per-turn
+    measurements, the measured review and the AI coaching. It is replaced atomically.
+  - A version 1 file (the earlier image-batch analysis) keeps its setup and is measured
+    again.
+  - Corrupt or newer files are left untouched.
+  - An input fingerprint (video size and mtime, timestamps, tracking, markers, vertical
+    references, setup, model and analysis/prompt/knowledge versions) marks reports
+    outdated when inputs change.
+
+## Verification
 
 ```powershell
-.\.venv\Scripts\python -m pytest tests/test_feedback.py tests/test_feedback_ui.py
+.\.venv\Scripts\python -m pytest tests/test_biomech.py tests/test_coach.py tests/test_feedback.py tests/test_feedback_ui.py
 .\.venv\Scripts\python -m pytest
 .\.venv\Scripts\python -m ruff check .
 .\build.ps1
 ```
 
-Tests exercise timestamp sampling, phase provenance, tracking gaps, unknown views,
-projection eligibility, bad citations and references, repeated-priority selection,
-saved ranges, stale callbacks, cancellation, partial failures, SDK request construction,
-HTML escaping and persistence. A real OpenAI SDK call is routed to an HTTP mock to test
-wire compatibility without network traffic or charges. Packaging self-test checks
-catalogue loading, schemas, JPEG encoding and SDK/vault imports without reading a key.
+The tests cover:
+
+- views, phases and feature signs on synthetic skiers with known geometry;
+- the rules' guarantees (always things to work on and strengths, one-sided faults, root
+  causes, relative wording);
+- key-frame selection;
+- the number and medical checks;
+- the athlete-side mapping;
+- storage and migration;
+- stale callbacks and cancellation;
+- HTML escaping;
+- the panel workflow, with a mocked AI;
+- the exact request shape, through a real OpenAI SDK client on an HTTP mock (no network
+  or charges).
+
+The packaging self-test checks that the knowledge base and schemas load, without reading
+a key.
+
+## Limits
+
+- **2D projection.** Camera height, zoom and perspective change apparent angles.
+  Comparisons within a clip, and left vs right, are more reliable than absolute values.
+- **Sides.** Measured sides are screen sides. Only the AI maps them to the athlete's own
+  sides.
+- **Visual-only aspects.** Skis, edges, poles and gates are not in the skeleton, and small
+  or blurred skiers limit what the AI can see.
+- **Fore-aft balance** needs side-view turns.
+- **Rhythm** depends on the course; judge it in comparable sections.
+- **Out of scope:** 3D reconstruction, force or pressure estimates, injury assessment and
+  an overall technique score.
 
 ## Independent coach evaluation protocol (pending)
 
-1. Choose at least twelve clips: six GS and six SL, covering front/rear, side and mixed
-   views, different terrain and skill levels, and challenging visibility. Include
-   footage from this repository's local `media` folder where consent permits review.
-2. Assign three GS and three SL clips to calibration and the remaining six to a held-out
-   set before adjusting any rule or prompt. Record camera view, terrain and gate-pattern
-   context, including SL combinations. Freeze model, prompt, catalogue and software version.
-3. Generate and retain each report using the same declared settings. Keep incomplete
-   reports, suppressed findings and abstentions in the evaluation log. Do not count an
-   abstention as a correct observation or score only favourable examples.
-4. Have two racing coaches independently review every displayed observation against the
-   original sequence. Record observation accuracy, research applicability, cue usefulness
-   and any misleading certainty. Do not show one coach the other's ratings first.
-5. Use a CSV with columns `clip_id,split,discipline,view,finding_id,assessment,coach_id,
-   observation_accurate,explanation_supported,cue_useful,notes`. Use yes/no/uncertain for
-   the three ratings. Record clips with no findings separately, with reasons.
-6. Calculate Supported-observation precision as the fraction accepted as accurate by
-   **both** coaches. Report counts, disagreement and abstention rates, split by discipline
-   and view; also report held-out results separately. Require at least 90% precision,
-   traceable evidence for every priority, and zero fabricated force or 3D measurements.
-   A clip set with no Supported observations cannot pass by vacuous accuracy.
-7. If a category fails, suppress or downgrade it and repeat on new held-out footage.
-   Do not use an LLM to stand in for the two independent coaches. The benchmark is an
-   initial release criterion, not proof of general validity or future model stability.
-
-Reference-run comparison, automatic 3D reconstruction, injury assessment, an overall
-technique score and conversational coaching chat are outside this implementation.
+1. **Clips.** Choose at least twelve clips: six GS and six SL, covering front, rear,
+   side and changing views, different terrain and skill levels, and difficult visibility.
+2. **Calibration.** Use three GS and three SL clips to calibrate thresholds and prompts,
+   and keep the other six held out. Record the camera view, terrain and gate-pattern
+   context. Freeze the model, prompt, knowledge base and software version before scoring
+   the held-out clips.
+3. **Reviews.** Two racing coaches independently review every displayed item (measured
+   and AI) against the video and rate three things:
+   - observation accuracy;
+   - biomechanical explanation;
+   - cue usefulness.
+4. **Results.** Report precision per discipline and view, disagreement between the
+   coaches, and how often the AI rejected measured candidates. Require at least 90% of
+   high-confidence items to be accepted by both coaches. If a category fails, adjust it
+   and repeat on new held-out footage.

@@ -1,4 +1,4 @@
-"""Dockable feedback controller, guided setup and persistent report presentation."""
+"""Dockable feedback controller: setup, the measured review, AI coaching and its report."""
 
 from __future__ import annotations
 
@@ -35,7 +35,17 @@ from skianalys.core.feedback.knowledge import sources
 from skianalys.core.feedback.models import DEFAULT_MODEL, FeedbackContext, SavedFeedback
 from skianalys.core.feedback.storage import load_feedback, save_feedback
 from skianalys.ui.feedback_job import FeedbackJob
-from skianalys.ui.feedback_view import evidence_html, finding_html, overview_html, research_html
+from skianalys.ui.feedback_view import details_html, overview_html, research_html
+
+OLD_DEFAULT_MODEL = "gpt-6-astra"
+# Per-turn table: (feature, column title with unit, decimals)
+TURN_COLUMNS = (
+    ("peak_inclination", "Inclination (°)", 0),
+    ("angulation_apex", "Angulation (°)", 0),
+    ("apex_timing", "Apex (% of turn)", 0),
+    ("inside_hand_height", "Inside hand (torso)", 2),
+    ("leg_length_ratio", "Leg ratio", 2),
+)
 
 
 class AISettings(QDialog):
@@ -62,9 +72,10 @@ class AISettings(QDialog):
         self.remember.setChecked(remembered)
         layout.addWidget(self.remember)
         note = QLabel(
-            "Selected original images and course context are sent only when you click "
-            "Get AI feedback. Audio, athlete names, filenames and Garmin data are excluded. "
-            "OpenAI may retain abuse-monitoring data even with response storage disabled."
+            "Key frames of the skier, the measurements and course context are sent only "
+            "when you click Get AI coaching. Audio, athlete names, filenames and Garmin data "
+            "are excluded. OpenAI may retain abuse-monitoring data even with response "
+            "storage disabled."
         )
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -85,7 +96,13 @@ class FeedbackPanel(QWidget):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.document = self.track = self.preview = self.report = self.partial = None
+        if self.settings.value("feedback/model") == OLD_DEFAULT_MODEL and not self.settings.value(
+            "feedback/model_migrated"
+        ):
+            self.settings.setValue("feedback/model", DEFAULT_MODEL)  # the default changed
+        self.settings.setValue("feedback/model_migrated", True)
+        self.document = self.track = self.preview = self.report = None
+        self._biomech = None  # the measurements behind ``preview``
         self.job = None
         self._generation = 0
         self._loading = False
@@ -111,35 +128,33 @@ class FeedbackPanel(QWidget):
         self.discipline.addItem("Giant slalom (GS)", "GS")
         self.discipline.addItem("Slalom (SL)", "SL")
         self.view = QComboBox()
-        self.view.addItem("Mixed / changing / uncertain", "mixed")
-        self.view.addItem("Front or rear", "front_rear")
+        self.view.addItem("Auto (detected per turn)", "auto")
+        self.view.addItem("Front or rear", "frontal")
         self.view.addItem("Side", "side")
         self.range_box = QComboBox()
         self.range_box.addItem("Whole video", "whole")
         self.range_box.addItem("Current loop", "loop")
         self.course = QLineEdit()
         self.course.setMaxLength(500)
-        self.course.setPlaceholderText("Optional: slope, snow, gate pattern; leave unknowns blank")
-        self.comparable = QCheckBox("I confirm comparable turns for asymmetry feedback")
+        self.course.setPlaceholderText("Optional: pitch, snow, gate pattern (e.g. steep, hairpins)")
         form.addRow("Discipline", self.discipline)
         form.addRow("Camera view", self.view)
         layout.addLayout(form)
         self.options_dialog = QDialog(self)
         self.options_dialog.setWindowTitle("Analysis options")
-        self.options_dialog.resize(460, 220)
+        self.options_dialog.resize(460, 180)
         options_layout = QVBoxLayout(self.options_dialog)
         options_form = QFormLayout()
         options_form.addRow("Range", self.range_box)
         options_form.addRow("Course context", self.course)
         options_layout.addLayout(options_form)
-        options_layout.addWidget(self.comparable)
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.options_dialog.hide)
         options_layout.addWidget(close)
         row = QHBoxLayout()
         self.track_button = QPushButton("Track skier...")
-        self.local_button = QPushButton("Quick review")
-        self.analyse_button = QPushButton("Get AI feedback")
+        self.local_button = QPushButton("Measured review")
+        self.analyse_button = QPushButton("Get AI coaching")
         self.cancel_button = QPushButton("Stop")
         self.more_button = QPushButton("More")
         menu = QMenu(self.more_button)
@@ -148,8 +163,8 @@ class FeedbackPanel(QWidget):
         self.copy_button = menu.addAction(
             "Copy report", lambda: QApplication.clipboard().setText(self.overview.toPlainText())
         )
-        menu.addAction("Show AI results", self.show_ai_report)
-        menu.addAction("Research and sources...", self.show_research)
+        menu.addAction("Show AI coaching", self.show_ai_report)
+        menu.addAction("Biomechanics and research...", self.show_research)
         menu.addAction("Track skier again...", self.track_requested.emit)
         self.more_button.setMenu(menu)
         for button in (
@@ -168,12 +183,13 @@ class FeedbackPanel(QWidget):
         self.estimate = QLabel()
         self.estimate.setWordWrap(True)
         layout.addWidget(self.estimate)
-        self.disclosure = QLabel("AI sends selected frames to OpenAI. API charges apply.")
+        self.disclosure = QLabel("AI coaching sends key frames to OpenAI. API charges apply.")
         self.disclosure.setWordWrap(True)
         self.status = QLabel("Open a video to get started.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.progress = QProgressBar()
+        self.progress.setRange(0, 0)  # busy: a single request
         self.progress.hide()
         layout.addWidget(self.progress)
         self.tabs = QTabWidget()
@@ -183,36 +199,37 @@ class FeedbackPanel(QWidget):
         turns_layout = QVBoxLayout(turns_page)
         turns_layout.setContentsMargins(0, 0, 0, 0)
         hint = QLabel(
-            "Double-click a row to seek. E marks an edge change in the video; "
-            "use markers to correct turn boundaries. Gates are optional (G)."
+            "Double-click a turn to seek. Turns run edge change to edge change: mark edge "
+            "changes with E to correct them. Left/right is the lean as seen on screen."
         )
         hint.setWordWrap(True)
         turns_layout.addWidget(hint)
-        self.turns = QTableWidget(0, 4)
-        self.turns.setHorizontalHeaderLabels(["Sequence", "Time (s)", "Boundaries", "Evidence"])
+        headers = ["Turn", "Time (s)", "Lean", "View"] + [c[1] for c in TURN_COLUMNS]
+        self.turns = QTableWidget(0, len(headers))
+        self.turns.setHorizontalHeaderLabels(headers)
         self.turns.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.turns.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.turns.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.turns.verticalHeader().hide()
         self.turns.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.turns.horizontalHeader().setStretchLastSection(True)
         turns_layout.addWidget(self.turns)
         self.turns.cellDoubleClicked.connect(self._seek_row)
-        self.turns.itemSelectionChanged.connect(self._select_evidence)
         turn_buttons = QHBoxLayout()
-        self.replay_button = QPushButton("Replay selected")
-        self.evidence_button = QPushButton("Show selected evidence")
+        self.replay_button = QPushButton("Replay selected turn")
+        self.evidence_button = QPushButton("All measurements")
         self.replay_button.clicked.connect(self._replay_row)
         self.evidence_button.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
         turn_buttons.addWidget(self.replay_button)
         turn_buttons.addWidget(self.evidence_button)
         turns_layout.addLayout(turn_buttons)
-        self.tabs.addTab(turns_page, "Moments")
+        self.tabs.addTab(turns_page, "Turns")
         self.evidence = self._browser()
         self.tabs.addTab(self.evidence, "Details")
         self.research = self._browser()
         self.research.setHtml(research_html())
         self.research_dialog = QDialog(self)
-        self.research_dialog.setWindowTitle("Research and sources")
+        self.research_dialog.setWindowTitle("Biomechanics and research")
         self.research_dialog.resize(640, 650)
         QVBoxLayout(self.research_dialog).addWidget(self.research)
         layout.addWidget(self.tabs, 1)
@@ -220,7 +237,6 @@ class FeedbackPanel(QWidget):
         for combo in (self.discipline, self.view, self.range_box):
             combo.currentIndexChanged.connect(self.invalidate)
         self.course.textEdited.connect(self.invalidate)
-        self.comparable.toggled.connect(self.invalidate)
         self._render()
         self._controls()
 
@@ -246,19 +262,12 @@ class FeedbackPanel(QWidget):
         if url.scheme() == "action":
             actions = {
                 "ai": self.start_analysis,
+                "measured": self.show_local,
                 "options": self.options_dialog.show,
                 "track": self.track_requested.emit,
             }
             if not self.job and url.path() in actions:
                 actions[url.path()]()
-        elif url.scheme() == "finding":
-            report = self._displayed()
-            finding = (
-                next((f for f in report.findings if f.id == url.path()), None) if report else None
-            )
-            if finding:
-                self.evidence.setHtml(finding_html(report, finding))
-                self.tabs.setCurrentIndex(2)
         elif url.scheme() == "seek":
             with suppress(ValueError):
                 self.seek_requested.emit(int(url.path()))
@@ -289,7 +298,6 @@ class FeedbackPanel(QWidget):
             end_frame=end,
             view=self.view.currentData(),
             course_context=self.course.text().strip(),
-            comparable_turns=self.comparable.isChecked(),
         )
 
     def set_document(self, document):
@@ -297,7 +305,7 @@ class FeedbackPanel(QWidget):
         self.cancel()
         self._refresh_timer.stop()
         self.document = document
-        self.track = self.preview = self.report = self.partial = None
+        self.track = self.preview = self.report = self._biomech = None
         self._times = np.zeros(0)
         self._loop_range = None
         self._save_blocked = False
@@ -310,14 +318,13 @@ class FeedbackPanel(QWidget):
             self.range_box.removeItem(2)
         self.view.setCurrentIndex(0)
         self.course.clear()
-        self.comparable.setChecked(False)
         discipline = document.data.run.discipline if document else ""
         self.discipline.setCurrentIndex(max(0, self.discipline.findData(discipline)))
         if document:
             try:
                 saved = load_feedback(document.video_path)
                 if saved:
-                    self.report, self.partial = saved.report, saved.partial_report
+                    self.report = saved.report
                     self._analysis_error, self._error_fingerprint = (
                         saved.analysis_error,
                         saved.error_fingerprint,
@@ -325,9 +332,8 @@ class FeedbackPanel(QWidget):
                     self.discipline.setCurrentIndex(
                         self.discipline.findData(saved.context.discipline)
                     )
-                    self.view.setCurrentIndex(self.view.findData(saved.context.view))
+                    self.view.setCurrentIndex(max(0, self.view.findData(saved.context.view)))
                     self.course.setText(saved.context.course_context)
-                    self.comparable.setChecked(saved.context.comparable_turns)
                     # A saved analysis range does not alter the player's loop.
                     if (
                         saved.context.start_frame != 0
@@ -343,7 +349,9 @@ class FeedbackPanel(QWidget):
                     "Rename its .skianalys.feedback.json file to save a new report."
                 )
         self._loading = False
-        self.status.setText("Track the skier to inspect evidence." if document else "Open a video.")
+        self.status.setText(
+            "Track the skier to measure the turns." if document else "Open a video."
+        )
         self._render()
         self._controls()
 
@@ -362,7 +370,7 @@ class FeedbackPanel(QWidget):
             return
         self._generation += 1
         self.cancel()
-        self.preview = None
+        self.preview = self._biomech = None
         self._controls()
         self._render()
         self._refresh_timer.start()
@@ -371,14 +379,14 @@ class FeedbackPanel(QWidget):
         self._refresh_timer.stop()
         context = self.context()
         if context is None:
-            self.preview = None
+            self.preview = self._biomech = None
             self.status.setText("Confirm GS or SL and choose a valid video range.")
         elif self.track is None:
-            self.preview = None
-            self.status.setText("Track the skier first. Local evidence works offline.")
+            self.preview = self._biomech = None
+            self.status.setText("Track the skier first. The measured review works offline.")
         else:
             try:
-                self.preview = make_report(
+                self.preview, self._biomech = make_report(
                     self.document.video_path,
                     self.track,
                     self.document.data,
@@ -386,13 +394,16 @@ class FeedbackPanel(QWidget):
                     context,
                     self.model,
                 )
-                self.status.setText("Quick review ready.")
-                if self.report and self.report.status == "local":
+                count = len(self.preview.turns)
+                self.status.setText(
+                    f"Measured review ready: {count} turns."
+                    if count
+                    else "No complete turns found. Mark edge changes (E) or choose another range."
+                )
+                if self.report is None or self.report.status == "local":
                     self.report = self.preview
-                if self.partial and self.partial.fingerprint != self.preview.fingerprint:
-                    self.partial = None
             except (ValueError, IndexError, OSError):
-                self.preview = None
+                self.preview = self._biomech = None
                 self.status.setText(
                     "Tracking or timestamps do not match this video. Track it again."
                 )
@@ -415,7 +426,6 @@ class FeedbackPanel(QWidget):
                     SavedFeedback(
                         context=context,
                         report=self.report or self.preview,
-                        partial_report=self.partial,
                         analysis_error=self._analysis_error,
                         error_fingerprint=self._error_fingerprint,
                     ),
@@ -460,43 +470,33 @@ class FeedbackPanel(QWidget):
         if not self._api_key:
             self.configure_ai()
         if not self._api_key:
-            self.status.setText("Add an OpenAI API key in AI settings to analyse the video.")
+            self.status.setText("Add an OpenAI API key in AI settings to get AI coaching.")
             return
         # Configuration may change the model/fingerprint; refresh before snapshotting.
         self.refresh()
-        if self.preview is None:
+        if self.preview is None or self._biomech is None:
             return
-        seed = self.preview
-        if (
-            self.partial
-            and self.partial.status == "partial"
-            and self.partial.fingerprint == self.preview.fingerprint
-        ):
-            seed = self.partial
         self._show_local = False
         self._analysis_error = self._error_fingerprint = ""
-        self.partial = seed.model_copy(deep=True)
         self.tabs.setCurrentIndex(0)
         self._generation += 1
         token = self._generation
         job = FeedbackJob(
             self.document.video_path,
             self.track,
-            seed,
+            self._biomech,
+            self.preview,
             self._api_key,
             self.model,
             self,
         )
         self.job = job
-        job.progress.connect(lambda text, done, total: self._progress(token, text, done, total))
-        job.updated.connect(lambda report: self._updated(token, report))
+        job.progress.connect(lambda text: self._progress(token, text))
         job.succeeded.connect(lambda report: self._succeeded(token, report))
         job.failed.connect(lambda message: self._failed(token, message))
         job.finished.connect(lambda: self._finished(job))
-        self.progress.setRange(0, request_estimate(self.preview, self.model)[1])
-        self.progress.setValue(0)
         self.progress.show()
-        self.status.setText("Preparing selected original video frames…")
+        self.status.setText("Preparing key frames…")
         self._controls()
         self._render()
         job.start()
@@ -519,33 +519,23 @@ class FeedbackPanel(QWidget):
         except OSError:
             return False
 
-    def _progress(self, token, text, done, total):
+    def _progress(self, token, text):
         if self._current(token):
-            self.status.setText(f"{text} · {done}/{total} batches")
-            self.progress.setRange(0, total)
-            self.progress.setValue(done)
-
-    def _updated(self, token, report):
-        if self._current(token):
-            self.partial = report
-            self._persist()
-            self._render()
+            self.status.setText(text + "…")
 
     def _succeeded(self, token, report):
         if self._current(token):
-            self.report, self.partial = report, None
+            self.report = report
             self._analysis_error = self._error_fingerprint = ""
-            self.status.setText("Feedback ready. Observations and coaching cues need coach review.")
+            self.status.setText("AI coaching ready. Check its findings against the video.")
             self._persist()
             self._render()
 
     def _failed(self, token, message):
         if token == self._generation:
-            self._analysis_error = message or "Analysis stopped. Completed results are kept."
+            self._analysis_error = message or "Analysis stopped. The measured review is kept."
             self._error_fingerprint = self.preview.fingerprint if self.preview else ""
-            self.status.setText(
-                message or "Analysis cancelled. Completed batches and previous report kept."
-            )
+            self.status.setText(message or "AI coaching cancelled. The measured review is kept.")
             self._persist()
             self._render()
 
@@ -575,7 +565,7 @@ class FeedbackPanel(QWidget):
     def _displayed(self):
         if self._show_local and self.preview is not None:
             return self.preview
-        return self.partial or self.report or self.preview
+        return self.report or self.preview
 
     def _render(self):
         report = self._displayed()
@@ -587,34 +577,30 @@ class FeedbackPanel(QWidget):
             if self.preview and self._error_fingerprint == self.preview.fingerprint
             else ""
         )
-        self.overview.setHtml(overview_html(report, outdated, error, self.job is not None))
-        self.turns.blockSignals(True)
-        self.turns.setRowCount(len(report.evidence) if report else 0)
-        if report:
-            for row, span in enumerate(report.evidence):
-                origin = {
-                    "marker": "Marked edge changes",
-                    "body_transition": "Body estimate",
-                    "window": "Time window",
-                }[span.boundary]
-                for col, value in enumerate(
-                    (
-                        span.label,
-                        f"{span.start_time:.2f}–{span.end_time:.2f}",
-                        origin,
-                        span.quality.assessment,
-                    )
-                ):
-                    self.turns.setItem(row, col, QTableWidgetItem(value))
-        self.turns.blockSignals(False)
-        self.evidence.setHtml(evidence_html(report))
+        self.overview.setHtml(
+            overview_html(report, outdated, error, self.job is not None, self._show_local)
+        )
+        self.turns.setRowCount(len(report.turns) if report else 0)
+        for row, turn in enumerate(report.turns if report else []):
+            cells = [
+                str(turn.number),
+                f"{turn.start_time:.2f}–{turn.end_time:.2f}",
+                turn.side,
+                turn.view + ("" if turn.view_confident else "?"),
+            ]
+            for feature, _title, decimals in TURN_COLUMNS:
+                value = turn.values.get(feature)
+                cells.append(f"{value:.{decimals}f}" if value is not None else "–")
+            for col, value in enumerate(cells):
+                self.turns.setItem(row, col, QTableWidgetItem(value))
+        self.evidence.setHtml(details_html(report))
 
     def _controls(self):
         busy = self.job is not None
         valid = self.context() is not None
         self.track_button.setEnabled(self.document is not None and not busy)
         self.local_button.setEnabled(valid and not busy)
-        for widget in (self.discipline, self.view, self.range_box, self.course, self.comparable):
+        for widget in (self.discipline, self.view, self.range_box, self.course):
             widget.setEnabled(self.document is not None and not busy)
         self.settings_button.setEnabled(not busy)
         self.cancel_button.setEnabled(busy)
@@ -622,16 +608,16 @@ class FeedbackPanel(QWidget):
         self.track_button.setVisible(self.track is None)
         self.options_action.setEnabled(not busy)
         self.copy_button.setEnabled(self._displayed() is not None)
-        images, batches, cost = (
+        images, requests, cost = (
             request_estimate(self.preview, self.model) if self.preview else (0, 0, "")
         )
-        self.analyse_button.setEnabled(valid and not busy and batches > 0)
+        self.analyse_button.setEnabled(valid and not busy and requests > 0)
         short_cost = cost.split(" (")[0] if cost.startswith("about USD") else "check API pricing"
         self.estimate.setText(
-            f"{self.model} | {short_cost}" if batches else "Quick review works offline."
+            f"{self.model} | {short_cost}" if requests else "The measured review works offline."
         )
         self.estimate.setToolTip(
-            f"{images} original images | {batches} requests | {cost}. "
+            f"{images} original images | {requests} request | {cost}. "
             "Estimated pricing checked 26 Oct 2026; actual billing may differ."
         )
         self.replay_button.setEnabled(self._displayed() is not None)
@@ -640,18 +626,14 @@ class FeedbackPanel(QWidget):
     def _selected(self, row=None):
         report = self._displayed()
         row = self.turns.currentRow() if row is None else row
-        return report.evidence[row] if report and 0 <= row < len(report.evidence) else None
+        return report.turns[row] if report and 0 <= row < len(report.turns) else None
 
     def _seek_row(self, row, _col):
-        span = self._selected(row)
-        if span:
-            self.seek_requested.emit(span.start_frame)
+        turn = self._selected(row)
+        if turn:
+            self.seek_requested.emit(turn.start_frame)
 
     def _replay_row(self):
-        span = self._selected()
-        if span:
-            self.loop_requested.emit(span.start_frame, span.end_frame)
-
-    def _select_evidence(self):
-        span = self._selected()
-        self.evidence.setHtml(evidence_html(self._displayed(), span.id if span else None))
+        turn = self._selected()
+        if turn:
+            self.loop_requested.emit(turn.start_frame, turn.end_frame)

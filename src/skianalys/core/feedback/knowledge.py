@@ -1,4 +1,4 @@
-"""Packaged research summaries and explicitly labelled coaching interpretations."""
+"""The research dossier: paraphrased summaries of the studies the knowledge base cites."""
 
 from __future__ import annotations
 
@@ -16,13 +16,5 @@ def catalogue() -> dict:
     return result
 
 
-def entries() -> dict[str, dict]:
-    return {entry["id"]: entry for entry in catalogue()["entries"]}
-
-
 def sources() -> dict[str, dict]:
     return {source["id"]: source for source in catalogue()["sources"]}
-
-
-def for_discipline(discipline: str) -> list[dict]:
-    return [entry for entry in catalogue()["entries"] if discipline in entry["disciplines"]]

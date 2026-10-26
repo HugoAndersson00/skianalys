@@ -1,0 +1,398 @@
+{
+  "version": "2026-10-26.1",
+  "notice": "Thresholds are coaching heuristics for 2D video measurements, set by coaching judgement and checked on team footage; they are not validated norms. Principles cite studies where the research dossier supports them, otherwise established coaching practice.",
+  "elements": [
+    {
+      "id": "edge_build",
+      "title": "Edge build-up and pressure timing",
+      "weight": 1.0,
+      "principle": "Edge angle comes from inclination of the whole body plus angulation at the hips and knees. The earlier the skis reach a high edge angle and take load, the more of the direction change happens above the gate, where the ski can bend and carve a clean arc. Ground reaction force then builds progressively before the fall line instead of peaking abruptly after it.",
+      "GS": "In GS the phase above the gate is long: fast skiers build edge angle and normal force before the fall line and keep the switch phase short and lightly loaded.",
+      "SL": "In SL there is almost no time: edge engagement has to follow the edge change immediately, so most of the inclination should be established within the first third of the turn.",
+      "fault": {
+        "name": "Late edge build-up",
+        "mechanism": "The skis stay flat or low-edged through initiation and the inclination peaks late, so most of the redirection happens at or after the gate: a short, abrupt force peak (a 'Z-turn') with pivoting or skidding at the bottom.",
+        "effect": "More energy dissipated per turn, a lower line into the next gate and a late, rushed transition that compounds through a rhythm section."
+      },
+      "strength": {
+        "name": "Early edge build-up",
+        "description": "Edge angle is built early: most of the peak inclination is already there a third into the turn, so the turn is shaped above the gate."
+      },
+      "caused_by": ["fore_aft", "transition", "separation"],
+      "cue": "Tip the new outside ski onto its edge right after the release; let the edge angle grow towards the gate, not under it.",
+      "drill": "Railroad-track carving on a moderate slope, then a brush corridor with constant offset where the edge must be set before each brush.",
+      "progression": "Railroad tracks free skiing, brush corridor with constant offset, full course with increasing offset; check apex timing in the app after each run.",
+      "visual": "Ski edge angle and ski bend in the initiation frames; whether the skis are already tilted and arcing above the gate or still flat and pivoting at it.",
+      "sources": ["delhaye2025", "yoshida2024"],
+      "rules": [
+        {"type": "turn", "feature": "apex_timing", "good": 45, "bad": 65},
+        {"type": "turn", "feature": "early_inclination", "good": 88, "bad": 65}
+      ]
+    },
+    {
+      "id": "angulation",
+      "title": "Angulation and edge-angle production",
+      "weight": 1.0,
+      "principle": "Edge angle is the sum of inclination (the whole body leaning towards the centre of the turn) and angulation (lateral bending at the hips and knees that keeps the upper body more upright than the legs). Angulation raises the edge angle without moving the centre of mass further inside, so the resultant force keeps passing through the outside ski as the load grows.",
+      "GS": "GS needs large inclination at high speed; hip angulation keeps the outside ski gripping without excessive banking.",
+      "SL": "In SL the centre of mass travels less laterally; edge angle comes largely from fast knee and hip angulation while the upper body stays close to the fall line.",
+      "fault": {
+        "name": "Banking",
+        "mechanism": "The skier inclines as one block: the shoulder line tilts nearly as much as the legs and the upper body leans into the turn, so the resultant force passes inside the outside ski.",
+        "effect": "Load shifts to the inside ski, the outside ski loses grip at peak load, the skier has to skid or step to recover, and the edge angle cannot grow without falling in."
+      },
+      "strength": {
+        "name": "Strong angulation",
+        "description": "The upper body stays clearly more upright than the legs and the shoulder line stays level, giving a high edge angle with the centre of mass balanced over the outside ski."
+      },
+      "caused_by": ["hands", "separation", "fore_aft"],
+      "cue": "Keep the outside shoulder over the outside ski; level the shoulders as the legs tip.",
+      "drill": "Carved turns with the poles held horizontally across the shoulders or in front, keeping the pole line parallel to the snow; outside-ski-only carving.",
+      "progression": "Static angulation on the spot, hands-on-knees carving, poles held horizontally, free skiing, course.",
+      "visual": "Shoulder line relative to the snow and to the leg line at the apex; whether the hips break to the inside while the trunk stays upright.",
+      "sources": ["yoshida2024", "debertin2026"],
+      "rules": [
+        {"type": "turn", "feature": "angulation_apex", "good": 30, "bad": 12},
+        {"type": "turn", "feature": "shoulder_tilt_ratio", "good": 0.35, "bad": 0.8}
+      ]
+    },
+    {
+      "id": "angulation_retention",
+      "title": "Holding angulation through completion",
+      "weight": 0.9,
+      "principle": "After the apex the turn is still heavily loaded. Keeping angulation in proportion to inclination until the release keeps the centre of mass over the outside ski, so the ski finishes the turn on its edge and the release is clean.",
+      "GS": "In GS the high-load phase continues well past the gate; banking there costs grip exactly where speed is generated or lost.",
+      "SL": "In SL completion is short, but losing angulation in it makes the next edge change late and forces a recovery move.",
+      "fault": {
+        "name": "Banking into completion",
+        "mechanism": "Angulation drops as a share of inclination while the turn is still loaded: the hip and upper body fall inside as the forces peak after the fall line.",
+        "effect": "Grip is lost late, the outside ski washes or chatters at the end of the turn, and the release is delayed because the centre of mass has to be recovered first."
+      },
+      "strength": {
+        "name": "Angulation held through completion",
+        "description": "Angulation is held, or even increased, relative to inclination through completion while the turn is still loaded."
+      },
+      "caused_by": ["hands", "separation", "angulation"],
+      "cue": "Stay angulated until the skis come across the fall line; release from the legs, not by letting the upper body fall in.",
+      "drill": "Long-radius carving with a held finish: hold the angulated position until the skis point across the hill, then release.",
+      "progression": "Held finishes free skiing, held finishes in a brush corridor, normal rhythm in course.",
+      "visual": "Trunk and hip position in the completion frames compared with the apex: does the trunk lean further in as the skis come round?",
+      "sources": [],
+      "rules": [
+        {"type": "turn", "feature": "angulation_retention", "good": 0.05, "bad": -0.2}
+      ]
+    },
+    {
+      "id": "separation",
+      "title": "Upper/lower body separation",
+      "weight": 0.9,
+      "principle": "The legs steer and edge beneath a stable upper body that stays oriented towards the fall line (counter). Separation decouples the trunk's large mass from the fast rotation and lateral movement of the legs, reducing the inertia the legs must move and pre-tensioning the trunk for the next turn.",
+      "GS": "With a larger radius the upper body follows the turn direction more, but still lags the skis and stays quiet.",
+      "SL": "The upper body stays close to the fall line while the legs swing beneath it, a prerequisite for fast edge changes.",
+      "fault": {
+        "name": "Upper body moving with the legs",
+        "mechanism": "The trunk's lean and orientation swing with the legs every turn instead of staying quiet above them.",
+        "effect": "Trunk rotation into the turn unloads the tails at completion, slows the edge change and often triggers banking."
+      },
+      "strength": {
+        "name": "Quiet upper body over active legs",
+        "description": "The legs move far side to side while the upper body stays quiet, a clear separation between the two."
+      },
+      "caused_by": ["hands"],
+      "cue": "Chest and pelvis stay facing down the hill; let the legs turn underneath.",
+      "drill": "Short swings in the fall line with the poles held horizontally in front, pointing downhill; keep them still while the legs turn.",
+      "progression": "Hockey-stop short swings, pole-across short turns, free SL rhythm, course.",
+      "visual": "Chest and shoulder orientation versus ski direction through the turn; whether the shoulders rotate with the skis.",
+      "sources": ["debertin2026"],
+      "rules": [
+        {"type": "turn", "feature": "separation_index", "good": 0.35, "bad": 0.75}
+      ]
+    },
+    {
+      "id": "long_short_leg",
+      "title": "Long leg / short leg",
+      "weight": 0.8,
+      "principle": "To reach a high edge angle on both skis, the inside leg must flex and shorten while the outside leg stays long and loaded. The leg-length differential lets the hips move inside without the inside ski blocking, keeps the shins roughly parallel and the inside ski carving the same arc.",
+      "GS": "At GS inclinations the inside leg flexes deeply; a stiff inside leg is often what caps the edge angle.",
+      "SL": "In SL the leg roles swap every turn; the inside leg must flex fast and release fast.",
+      "fault": {
+        "name": "Blocked inside leg",
+        "mechanism": "At the apex the inside leg stays nearly as long as the outside leg, so the inside knee cannot flex further: it blocks the inclination, or the skis A-frame.",
+        "effect": "The edge angle is capped, the stance opens or the inside ski takes load, and the outside ski's grip suffers."
+      },
+      "strength": {
+        "name": "Clear leg-length differential",
+        "description": "The inside leg flexes well while the outside leg stays long, allowing a high edge angle with parallel shins."
+      },
+      "caused_by": ["fore_aft", "stance", "angulation"],
+      "cue": "Pull the inside foot back and up under you; make room for the hips to go inside.",
+      "drill": "Inside-foot pull-back carving, then javelin turns (inside ski lifted and crossed over the outside ski tail).",
+      "progression": "Inside-foot pull-back, javelin turns, two-footed carving with active inside-leg flexion, course.",
+      "visual": "Inside knee flexion and shin angles at the apex; A-frame (inside knee falling in) or parallel shins.",
+      "sources": ["alhammoud2020"],
+      "rules": [
+        {"type": "turn", "feature": "leg_length_ratio", "good": 0.75, "bad": 0.95}
+      ]
+    },
+    {
+      "id": "stance",
+      "title": "Functional stance width",
+      "weight": 0.5,
+      "principle": "A hip-width, functional stance gives both legs independent range for flexion and edging. Too narrow takes away the inside leg's room to flex; too wide spreads the load and lets the inside ski wander off its arc.",
+      "GS": "GS stance is usually slightly wider for stability at speed.",
+      "SL": "SL stance is a little narrower for quick edge changes, but should not collapse.",
+      "fault": {
+        "name": "Stance width out of range",
+        "mechanism": "The feet are too close or too far apart at the apex, or the width changes a lot from turn to turn.",
+        "effect": "Too narrow blocks inside-leg flexion and edge angle; too wide splits the load, and the inside ski wanders or catches."
+      },
+      "strength": {
+        "name": "Stable, functional stance",
+        "description": "Stance width stays functional at the apex, giving both legs room to work."
+      },
+      "caused_by": ["long_short_leg"],
+      "cue": "Feet about hip-width; let both knees tip together.",
+      "drill": "Carving with a fixed reference (a pole held across the knees' width); review stance in slow motion.",
+      "progression": "Reference drill free skiing, then course with a stance check in the app.",
+      "visual": "Distance between the boots and parallel shins at the apex.",
+      "sources": [],
+      "rules": [
+        {"type": "range", "feature": "stance_width", "low_bad": 0.6, "low_good": 1.0, "high_good": 1.9, "high_bad": 2.7},
+        {"type": "variability", "feature": "stance_width", "good": 0.15, "bad": 0.4}
+      ]
+    },
+    {
+      "id": "transition",
+      "title": "Release and edge change",
+      "weight": 0.9,
+      "principle": "The transition releases the old edges and moves the centre of mass across the skis into the new turn. In a flexion (retraction) release the legs shorten and the skis pass under the body (crossunder), keeping the skis on the snow and allowing very fast edge changes; an extension release lifts the body over the skis (crossover), which unweights them and takes longer.",
+      "GS": "In GS a moderate extension can suit longer turns, but rising too high delays edge engagement in the next turn.",
+      "SL": "In SL a flexion/retraction release is the norm: a short, lightly loaded switch phase with the edge change in a fraction of a second.",
+      "fault": {
+        "name": "Extension in the transition",
+        "mechanism": "The legs lengthen through the edge change, lifting the centre of mass instead of letting the skis come under the body.",
+        "effect": "A longer unloaded phase, later edge engagement in the next turn and lost rhythm in fast combinations."
+      },
+      "strength": {
+        "name": "Compact, quick release",
+        "description": "The legs flex through the edge change and the inclination swaps sides quickly, keeping the skis on the snow."
+      },
+      "caused_by": ["fore_aft", "angulation_retention"],
+      "cue": "Release by bending the legs: let the skis come up and across under you.",
+      "drill": "Retraction turns: pull both knees up towards the chest at the edge change; then 'cross-under' short turns in the fall line.",
+      "progression": "Retraction turns on easy terrain, SL rhythm brushes, full SL course.",
+      "visual": "Body height and leg length at the edge change compared with the apex; skis staying on the snow or being lifted.",
+      "sources": ["delhaye2025", "debertin2026"],
+      "rules": [
+        {"type": "turn", "feature": "transition_extension", "good": 0.0, "bad": 0.15, "GS": {"good": 0.1, "bad": 0.3}}
+      ]
+    },
+    {
+      "id": "hands",
+      "title": "Hands and arms",
+      "weight": 0.8,
+      "principle": "The arms act as balance levers and set the upper body's position. Hands forward, at similar height and within peripheral vision keep the shoulders level and the trunk stable. A dropping inside hand drags the inside shoulder down and the trunk into the turn; an outside arm flung high and wide is a balance recovery.",
+      "GS": "In GS the inside hand leads forward through the long turn and blocks the gate without the trunk following it.",
+      "SL": "In SL the hands must be ready for cross-blocking and a quick pole touch every turn, then return forward immediately.",
+      "fault": {
+        "name": "Inside hand drops",
+        "mechanism": "At the apex the inside hand sinks to or below hip level (and often back) while the outside arm moves high and wide.",
+        "effect": "The inside shoulder drops, the trunk rotates and banks into the turn, angulation is lost and the pole touch for the next turn comes late."
+      },
+      "strength": {
+        "name": "Stable, forward hands",
+        "description": "Both hands stay up and in front at similar height through the apex, supporting a level, quiet upper body."
+      },
+      "caused_by": [],
+      "cue": "Drive the inside hand forward and up through the apex; both gloves in view.",
+      "drill": "Carving with a pole held horizontally in front with both hands, then normal poles keeping the inside glove ahead of the inside knee through the apex.",
+      "progression": "Pole-in-front carving, hands-to-front free skiing, SL brushes with active cross-block, course.",
+      "visual": "Inside hand height and fore-aft position at the apex; outside arm swinging wide; hand position after a gate contact.",
+      "sources": [],
+      "rules": [
+        {"type": "turn", "feature": "inside_hand_height", "good": 0.45, "bad": 0.15},
+        {"type": "turn", "feature": "outside_hand_height", "good": 0.45, "bad": 0.15},
+        {"type": "range", "feature": "hand_width", "low_bad": 1.0, "low_good": 1.4, "high_good": 2.4, "high_bad": 3.2}
+      ]
+    },
+    {
+      "id": "rhythm",
+      "title": "Rhythm and timing consistency",
+      "weight": 0.5,
+      "principle": "Consistent turn timing reflects stable movement patterns and line. Variation driven by the course (delays, combinations, terrain) is normal; random variation in comparable sections points to recoveries and late reactions.",
+      "GS": "GS gate distances are long and fairly regular, so large timing differences usually mean recoveries.",
+      "SL": "SL combinations (hairpins, flushes, delays) change the rhythm on purpose; judge consistency in comparable sections.",
+      "fault": {
+        "name": "Irregular rhythm",
+        "mechanism": "Turn durations vary a lot in the analysed section.",
+        "effect": "Each recovery costs time and pushes the next turn later; rhythm breaks are where line and speed are lost."
+      },
+      "strength": {
+        "name": "Consistent rhythm",
+        "description": "Turn durations are very consistent through the section."
+      },
+      "caused_by": ["transition", "edge_build"],
+      "cue": "Ski the rhythm: same timing into every gate, the same movement every turn.",
+      "drill": "Rhythm brushes at fixed distance, counting the edge changes out loud.",
+      "progression": "Fixed-distance brushes, varied-distance brushes, full course.",
+      "visual": "Whether timing changes match the course (combinations, terrain) or come from recoveries.",
+      "sources": [],
+      "rules": [
+        {"type": "variability", "feature": "duration", "good": 0.1, "bad": 0.25}
+      ]
+    },
+    {
+      "id": "symmetry",
+      "title": "Left/right symmetry",
+      "weight": 0.8,
+      "principle": "Comparing turns to each side separates technique differences from turn-to-turn noise. A consistent side difference in angulation, hand position or timing often points to a habit on one side, a dominant side or an equipment issue such as boot canting.",
+      "GS": "In GS one weaker side shows as a lower line and more speed lost on every second gate.",
+      "SL": "In SL the weaker side breaks the rhythm every second turn.",
+      "fault": {
+        "name": "Side difference",
+        "mechanism": "One side's turns differ consistently from the other side's.",
+        "effect": "The weaker side sets the limit: line, speed and rhythm are lost on every second turn."
+      },
+      "strength": {
+        "name": "Symmetrical technique",
+        "description": "Turns to both sides look alike in angulation, timing and hand position."
+      },
+      "caused_by": ["hands"],
+      "cue": "Make the weaker side feel like the stronger side: copy its timing and body position.",
+      "drill": "One-sided drills: a series of turns emphasising the weaker side (garlands, then linked turns with a pause on the strong side).",
+      "progression": "Garlands to the weak side, linked turns, course; check the side comparison in the app.",
+      "visual": "Whether the weaker side's turns look different (hand, shoulder, edge angle) and whether the camera angle could explain it.",
+      "sources": ["supej2020"],
+      "rules": [
+        {"type": "symmetry", "feature": "angulation_apex", "good": 4, "bad": 12},
+        {"type": "symmetry", "feature": "inside_hand_height", "good": 0.08, "bad": 0.28},
+        {"type": "symmetry", "feature": "apex_timing", "good": 4, "bad": 12},
+        {"type": "symmetry", "feature": "leg_length_ratio", "good": 0.05, "bad": 0.15}
+      ]
+    },
+    {
+      "id": "fore_aft",
+      "title": "Fore-aft balance and ankle flexion",
+      "weight": 1.0,
+      "principle": "Pressure moves along the ski through the turn: towards the forebody at initiation to engage the tip, centred at the apex, slightly back in completion. Ankle flexion (shin pressure into the boot tongue) keeps the skier centred while the hips and knees absorb. Sitting back at completion loads the tails and delays the next initiation.",
+      "GS": "In GS the skis accelerate out of completion; a centred stance with flexed ankles lets the skier stay with them.",
+      "SL": "In SL the fore-aft recovery has to happen every turn in a fraction of a second; tip engagement at initiation depends on it.",
+      "fault": {
+        "name": "Back seat in completion",
+        "mechanism": "In completion the hips sit behind the feet with an open ankle, so the shin leaves the boot tongue.",
+        "effect": "The tails are overloaded, the skis shoot out from under the skier and the next initiation starts late without tip engagement."
+      },
+      "strength": {
+        "name": "Centred with flexed ankles",
+        "description": "The hips stay over the feet through completion with a flexed ankle."
+      },
+      "caused_by": [],
+      "cue": "Shins to the boot tongues through completion; move forward into the new turn.",
+      "drill": "Pull-back drills (feet pulled back at the edge change), then carving with the shin pressed into the tongue throughout.",
+      "progression": "Pull-back drills, shin-pressure carving, course.",
+      "visual": "Hip position over the boots and shin angle from the side; tail-loaded skis or tips lifting at completion.",
+      "sources": ["falda2017", "debertin2026"],
+      "rules": [
+        {"type": "turn", "feature": "fore_aft_completion", "good": 0.05, "bad": -0.15},
+        {"type": "turn", "feature": "shank_angle", "good": 20, "bad": 5}
+      ]
+    },
+    {
+      "id": "pole_plant",
+      "title": "Pole touch timing",
+      "weight": 0.6,
+      "principle": "The pole touch times the release and stabilises the upper body at the edge change. A light, quick touch from the wrist near the edge change keeps the hands forward; a late or arm-swung touch pulls the shoulder back.",
+      "GS": "In GS the pole touch is often minimal or a light timing touch.",
+      "SL": "In SL a quick wrist touch every turn is a rhythm and stability aid.",
+      "fault": {
+        "name": "Late or swung pole touch",
+        "mechanism": "The pole is swung from the shoulder, or touches after the edge change.",
+        "effect": "The shoulder is pulled back and the trunk rotates, delaying the next turn."
+      },
+      "strength": {
+        "name": "Timed pole touch",
+        "description": "A quick, light pole touch at the edge change with the hand staying forward."
+      },
+      "caused_by": ["hands"],
+      "cue": "Touch with the wrist, not the arm; the hand stays forward.",
+      "drill": "Short turns with a rhythmic wrist-only pole touch.",
+      "progression": "Wrist touches free skiing, SL rhythm, course.",
+      "visual": "Pole tip contact timing relative to the edge change; arm swing from the shoulder.",
+      "sources": [],
+      "rules": []
+    },
+    {
+      "id": "carving",
+      "title": "Ski-snow interaction: carving and skidding",
+      "weight": 0.9,
+      "principle": "A ski that slices along its own arc dissipates little energy; skidding and pivoting dissipate more. Racers combine them deliberately, redirecting early and then carving, but unplanned skidding at high load costs speed.",
+      "GS": "In GS energy preservation relative to entry speed separates fast and slow sections more than path length.",
+      "SL": "In SL early redirection followed by carving is normal; skidding under the gate at high load is where time is lost.",
+      "fault": {
+        "name": "Skidding at high load",
+        "mechanism": "The skis slip sideways or chatter in the steering and completion phases instead of following their arc.",
+        "effect": "Energy dissipation and a lower line into the next gate."
+      },
+      "strength": {
+        "name": "Clean carving",
+        "description": "Clean arcs through the steering phase with the skis following their own track."
+      },
+      "caused_by": ["edge_build", "fore_aft", "angulation"],
+      "cue": "Let the ski run on its edge; guide the arc rather than forcing the direction change.",
+      "drill": "Railroad tracks and carving on a firm slope, checking the tracks afterwards.",
+      "progression": "Railroad tracks, long-radius carving, course.",
+      "visual": "Ski tracks and spray pattern through steering and completion; spray alone does not prove a skid.",
+      "sources": ["reid2020", "supej2011", "delhaye2020"],
+      "rules": []
+    },
+    {
+      "id": "gate_clearing",
+      "title": "Clearing the gate",
+      "weight": 0.5,
+      "disciplines": ["SL"],
+      "principle": "An efficient cross-block lets the body take the line inside the gate without disturbing the stance: the shin and the outside hand clear the pole while the trunk stays on its line.",
+      "GS": "",
+      "SL": "Leaning away from the gate or reaching across it rotates the upper body and lengthens the line.",
+      "fault": {
+        "name": "Reaching or leaning away at the gate",
+        "mechanism": "The upper body leans away from the pole or the arm reaches across the body.",
+        "effect": "The trunk rotates and the line gets longer."
+      },
+      "strength": {
+        "name": "Clean cross-block",
+        "description": "Clears with the shin and the outside hand while the body stays on line inside the gate."
+      },
+      "caused_by": ["hands", "separation"],
+      "cue": "Move the body inside the gate; clear with the outside hand and shin.",
+      "drill": "Stubbies or short brushes set tight, clearing with the outside hand.",
+      "progression": "Stubbies, tight brushes, full gates.",
+      "visual": "Body position relative to the pole at contact; arm reaching across the body.",
+      "sources": [],
+      "rules": []
+    },
+    {
+      "id": "line",
+      "title": "Line and turn shape",
+      "weight": 0.7,
+      "principle": "Line balances path length against speed preservation; each turn sets the entry conditions for the next. Starting the turn higher lets the skier carve more of it above the gate and exit with speed.",
+      "GS": "In GS energy preservation explained section time more strongly than path length in the studied courses.",
+      "SL": "In SL a direct line with early direction change keeps speed through combinations.",
+      "fault": {
+        "name": "Low line",
+        "mechanism": "The direction change happens at or below the gate.",
+        "effect": "A late, sharp turn under the gate, energy lost and a late arrival at the next gate."
+      },
+      "strength": {
+        "name": "High, round line",
+        "description": "The turn is started above the gate and finishes cleanly towards the next."
+      },
+      "caused_by": ["edge_build", "transition"],
+      "cue": "Look two gates ahead; finish the turn above the next gate's rise line.",
+      "drill": "Corridor or brush course with offset; mark the turn start point.",
+      "progression": "Brushes, open gates, full course.",
+      "visual": "Where the skis change direction relative to the gate; turn shape on the snow.",
+      "sources": ["spoerri2018", "delhaye2020"],
+      "rules": []
+    }
+  ]
+}

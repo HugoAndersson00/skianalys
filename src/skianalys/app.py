@@ -16,9 +16,10 @@ def self_test(report: Path) -> int:
         from PySide6.QtWidgets import QApplication
 
         import skianalys.ui.main_window  # noqa: F401  (every UI module and pyqtgraph load)
+        from skianalys.core.feedback.biomech.rules import elements
+        from skianalys.core.feedback.coach import AiCoaching
         from skianalys.core.feedback.credentials import _vault
         from skianalys.core.feedback.knowledge import catalogue
-        from skianalys.core.feedback.models import VisualBatch
         from skianalys.core.feedback.provider import jpeg_data_url
         from skianalys.core.pose.estimator import Detector, PoseModel
         from skianalys.core.pose.models import DETECTOR, POSE, find_model
@@ -26,7 +27,8 @@ def self_test(report: Path) -> int:
 
         # Offline packaging checks: no key access or paid API request.
         assert len(catalogue()["sources"]) >= 10
-        assert VisualBatch.model_json_schema()["properties"]["findings"]
+        assert AiCoaching.model_json_schema()["properties"]["work_on"]
+        assert len(elements()) >= 10
         assert jpeg_data_url(np.zeros((64, 64, 3), np.uint8), 64).startswith("data:image/jpeg;")
         assert _vault().__class__.__name__ == "WinVaultKeyring"
         assert AsyncOpenAI

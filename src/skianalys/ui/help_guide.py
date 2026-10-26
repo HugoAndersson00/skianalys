@@ -268,37 +268,38 @@ the bottom, with the clip's format on the right.</li>
 
 <h2 id="feedback">GS and SL feedback</h2>
 <p><b>Analysis &gt; Feedback</b> or the toolbar's <b>Feedback</b> button opens a panel
-that can also float as a separate window. Confirm GS or SL, the camera view and the
-range under <b>More &gt; Analysis options</b>. Course context is optional.</p>
-<p>Track the skier first, then choose <b>Quick review</b> for an offline summary of tracking,
-timing and moments to replay. Front/rear views support projected lateral alignment when a reliable
-vertical reference is supplied. Side views support projected knee-angle descriptions;
-180 degrees means a straight knee. Mixed views remain tentative. These are image
-projections, not measured ski edge angles or 3D joint angles.</p>
-<p><b>More &gt; AI settings</b> accepts your own OpenAI API key and vision model. Keys are kept
-in memory unless you opt into Windows Credential Manager. API usage is billed separately
-by OpenAI. <b>Get AI feedback</b> sends the selected original images and your course
-context; it excludes source audio, athlete metadata, filenames and Garmin readings.
-Images can still identify the skier or location. Response storage is disabled, but
-OpenAI may retain abuse-monitoring data. Nothing uploads automatically.</p>
-<p>The <b>Report</b> shows coaching suggestions and strengths. Empty AI results explain
-what happened and include the offline review.
-Individual observations appear even when there is not enough repetition for a priority.
-The <b>Moments</b> tab lists complete turns and unsegmented time windows. Double-click a
-row to seek; <b>Replay selected</b> loops it. E marks edge changes and G marks gates.
-Automatic body-transition estimates are not confirmed ski edge changes. SL gate
-combinations do not imply one turn per gate.</p>
-<p><b>Details</b> explains raw coverage, interpolation and visibility limits and links
-to the sampled frames. <b>More &gt; Research and sources</b> contains the cited GS/SL studies,
-their populations
-and limitations. Coaching cues are interpretations to test with a coach. Feedback is
-experimental and has not yet passed independent coach validation; it does not measure
-pressure, diagnose injuries, or assign an overall technique score.</p>
-<p>Cancel stops further requests. Completed batches and the previous report are kept;
-retrying unchanged inputs resumes a partial analysis. A provider can still bill a
-request that was already sent. Editing tracking, markers, references or context makes
-the report outdated. <b>More &gt; Copy report</b> copies the Report as plain text.
-Use <b>More &gt; Show AI results</b> to return from Quick review to your AI results.</p>
+that can also float as a separate window. Confirm GS or SL. The camera view is detected
+per turn (<b>Auto</b>); choose Front or rear, or Side, only to override it. Range and
+optional course context (pitch, snow, gate pattern) are under
+<b>More &gt; Analysis options</b>.</p>
+<p>Track the skier first. The app then measures every turn from edge change to edge change,
+phase by phase (initiation, apex, completion, transition): inclination and apex timing,
+angulation and how it is held, shoulder tilt, inside/outside leg length, stance width,
+the type and speed of the release, hand position and upper/lower body separation, and
+from the side, fore-aft position and ankle flexion. Each measurement is only used in
+views that can show it. E markers correct the turn boundaries.</p>
+<p><b>Measured review</b> works offline: biomechanics rules turn the measurements into
+two or three things to work on and one or two strengths, each with the measured numbers,
+the turns that show it, the mechanism and its effect on the ski, a focus cue, a drill and
+a progression. Side differences are attributed to the element they concern, and likely
+root causes are ranked above their symptoms. When nothing is clearly wrong, the weakest
+area is shown as room to improve, never as a fault.</p>
+<p><b>Get AI coaching</b> sends key frames (three per turn for up to eight turns, plus two
+wide images), the measurements and your course context to OpenAI in one request. The AI
+checks each measured finding on the frames, adds what the skeleton cannot see (ski edging
+and carving, pole touch, gate clearing, line), decides whether you were filmed from the
+front or behind so sides become your own left and right, and writes the coaching. Any
+number it quotes must match a measurement. <b>More &gt; AI settings</b> takes your own
+OpenAI API key and model (default gpt-6-luna). Keys stay in memory unless you opt into
+Windows Credential Manager; API usage is billed by OpenAI. Audio, athlete metadata,
+filenames and Garmin readings are never sent, but images can identify the skier or place.</p>
+<p>The <b>Turns</b> tab lists every measured turn; double-click to seek, <b>Replay selected
+turn</b> loops it. <b>Details</b> shows every measurement (all turns, left- and
+right-leaning on screen) with its definition, and the AI's verdict on each finding.
+<b>More &gt; Biomechanics and research</b> explains each technical element and the studies
+behind it. Measurements are 2D projections and the thresholds are coaching heuristics,
+not validated norms; check findings against the video. Editing tracking, markers or the
+setup makes an AI report outdated. <b>More &gt; Copy report</b> copies the report as text.</p>
 
 <h2 id="files">Files and saving</h2>
 <p>Everything saves automatically, next to the video:</p>
@@ -306,8 +307,9 @@ Use <b>More &gt; Show AI results</b> to return from Quick review to your AI resu
 <li><i>&lt;video&gt;.skianalys.json</i>: run details, markers, vertical references
 and Garmin alignment.</li>
 <li><i>&lt;video&gt;.skianalys.pose.npz</i>: the tracking.</li>
-<li><i>&lt;video&gt;.skianalys.feedback.json</i>: feedback setup, reports and completed
-AI batches. This file is separate from the timing and tracking data.</li>
+<li><i>&lt;video&gt;.skianalys.feedback.json</i>: feedback setup, the per-turn
+measurements and the coaching reports. This file is separate from the timing and
+tracking data.</li>
 </ul>
 <p>The video itself is never changed. Keep these files together with the videos when you
 move or back them up. The folder of the videos works as the project: Compare runs looks at

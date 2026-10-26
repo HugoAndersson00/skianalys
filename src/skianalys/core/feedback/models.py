@@ -1,4 +1,8 @@
-"""Versioned feedback contracts; video measurements retain their provenance."""
+"""Saved feedback: the analysis setup, per-turn measurements and the coaching reports.
+
+Version 2 replaced the image-batch findings of version 1 with measured biomechanics and
+one coaching report; a version 1 file keeps its setup and asks for a new analysis.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +11,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = 1
-ANALYSIS_VERSION = "4"
-PROMPT_VERSION = "3"
-DEFAULT_MODEL = "gpt-6-astra"
-View = Literal["front_rear", "side", "mixed"]
-Assessment = Literal["Supported", "Tentative", "Not assessable"]
+SCHEMA_VERSION = 2
+ANALYSIS_VERSION = "5"
+PROMPT_VERSION = "4"
+DEFAULT_MODEL = "gpt-6-luna"
+View = Literal["auto", "frontal", "side"]
 Confidence = Literal["high", "medium", "low"]
-Kind = Literal["strength", "improvement"]
+Facing = Literal["", "toward_camera", "away_from_camera", "changes", "unclear"]
+MAX_WORK_ON, MAX_STRENGTHS = 3, 2
 
 
 class Record(BaseModel):
@@ -25,9 +29,8 @@ class FeedbackContext(Record):
     discipline: Literal["GS", "SL"]
     start_frame: int = Field(ge=0)
     end_frame: int = Field(ge=0)
-    view: View = "mixed"
+    view: View = "auto"  # "auto": decided per turn from the skeleton
     course_context: str = Field(default="", max_length=500)
-    comparable_turns: bool = False
 
     @model_validator(mode="after")
     def ordered(self):
@@ -36,119 +39,60 @@ class FeedbackContext(Record):
         return self
 
 
-class EvidenceQuality(Record):
-    raw_coverage: float = Field(ge=0, le=1)
-    interpolated_share: float = Field(ge=0, le=1)
-    max_gap_seconds: float = Field(ge=0)
-    geometry_coverage: float = Field(ge=0, le=1)
-    assessment: Assessment
-    reasons: list[str] = Field(default_factory=list)
-
-
-class Measurement(Record):
-    id: str
+class Measured(Record):
+    feature: str
     name: str
     value: float
     unit: str
-    definition: str
+    scope: str  # "all turns", "left-leaning turns", "right-leaning turns", "turn spread"
+    count: int
 
 
-class FeedbackEvidence(Record):
-    id: str
-    label: str
-    start_frame: int
-    end_frame: int
-    start_time: float
-    end_time: float
-    boundary: Literal["marker", "body_transition", "window"]
-    screen_side: Literal["left", "right", "unknown"] = "unknown"
-    sample_frames: list[int]
-    sample_times: dict[int, float] = Field(default_factory=dict)
-    quality: EvidenceQuality
-    measurements: list[Measurement] = Field(default_factory=list)
-    gate_times: list[float] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def consistent(self):
-        if self.start_frame < 0 or self.end_frame <= self.start_frame:
-            raise ValueError("Invalid sequence frame range.")
-        if self.start_time < 0 or self.end_time <= self.start_time:
-            raise ValueError("Invalid sequence time range.")
-        if (
-            not self.sample_frames
-            or self.sample_frames != sorted(set(self.sample_frames))
-            or any(not self.start_frame <= frame <= self.end_frame for frame in self.sample_frames)
-        ):
-            raise ValueError("Invalid sampled frames.")
-        if len({m.id for m in self.measurements}) != len(self.measurements):
-            raise ValueError("Duplicate measurement identifiers.")
-        if self.sample_times and set(self.sample_times) != set(self.sample_frames):
-            raise ValueError("Sample timestamps do not match sampled frames.")
-        return self
-
-
-class EvidenceReference(Record):
-    segment_id: str = Field(min_length=1, max_length=80)
-    frames: list[int] = Field(min_length=1, max_length=12)
-    measurement_ids: list[str] = Field(default_factory=list, max_length=12)
-
-
-class VisualFinding(Record):
-    """The model coaches from what it sees, never from invented measurements or citations."""
-
-    knowledge_id: str = Field(min_length=1, max_length=80)
-    kind: Kind
-    confidence: Confidence
-    title: str = Field(min_length=4, max_length=90)
-    observation: str = Field(min_length=12, max_length=700)
-    why_it_matters: str = Field(min_length=12, max_length=400)
-    cue: str = Field(min_length=4, max_length=160)
-    drill: str = Field(min_length=12, max_length=400)
-    view: View
-    skis_visible: bool
-    references: list[EvidenceReference] = Field(min_length=1, max_length=8)
-    limitations: list[str] = Field(max_length=5)
-
-
-class VisualBatch(Record):
-    findings: list[VisualFinding] = Field(max_length=16)
-
-
-class FeedbackFinding(Record):
-    id: str
-    knowledge_id: str
-    pattern: str = ""  # reports before PROMPT_VERSION 3
-    kind: Kind
-    confidence: Confidence = "medium"
+class CoachItem(Record):
+    element: str
+    kind: Literal["fault", "strength"]
     title: str
     observation: str
-    why_it_matters: str = ""
-    explanation: str
+    biomechanics: str
     cue: str
-    drill: str
-    assessment: Assessment
-    limitations: list[str]
-    references: list[EvidenceReference]
-    source_ids: list[str]
+    drill: str = ""
+    progression: str = ""
+    evidence: list[Measured] = Field(default_factory=list)
+    turns: list[int] = Field(default_factory=list)  # turn numbers that show it
+    confidence: Confidence = "medium"
+    relative: bool = False  # the athlete's weakest/strongest area, not clearly a fault/strength
+    side: str = ""  # screen side when it concerns one side, e.g. "right-leaning turns"
+    sources: list[str] = Field(default_factory=list)
 
 
-class CoachPriority(Record):
-    finding_id: str = Field(min_length=1, max_length=40)
-    reason: str = Field(min_length=12, max_length=400)
-    focus_cue: str = Field(min_length=4, max_length=160)
+class Coaching(Record):
+    source: Literal["measured", "ai"]
+    summary: str
+    work_on: list[CoachItem] = Field(max_length=MAX_WORK_ON)
+    strengths: list[CoachItem] = Field(max_length=MAX_STRENGTHS)
+    next_run_focus: str = ""
+    # AI only: which way the skier faces the camera (maps screen sides to the athlete's
+    # own left/right), and its verdicts on the measured candidates.
+    facing: Facing = ""
+    notes: list[str] = Field(default_factory=list)
 
 
-class CoachSummary(Record):
-    """Whole-run synthesis written from the validated findings only."""
-
-    overall: str = Field(min_length=20, max_length=900)
-    priorities: list[CoachPriority] = Field(max_length=3)
-    strength_ids: list[str] = Field(max_length=3)
-    next_run_plan: list[str] = Field(max_length=3)
+class TurnRow(Record):
+    number: int
+    start_frame: int
+    end_frame: int
+    apex_frame: int
+    start_time: float
+    end_time: float
+    side: Literal["left", "right"]  # the way the skier leans on screen
+    view: Literal["frontal", "oblique", "side"]
+    view_confident: bool
+    coverage: float
+    values: dict[str, float | None]  # None: not measurable in this turn's view
 
 
 class FeedbackReport(Record):
-    version: Literal[1] = SCHEMA_VERSION
+    version: Literal[2] = SCHEMA_VERSION
     context: FeedbackContext
     fingerprint: str
     generated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -156,52 +100,30 @@ class FeedbackReport(Record):
     analysis_version: str = ANALYSIS_VERSION
     prompt_version: str = PROMPT_VERSION
     knowledge_version: str
-    evidence: list[FeedbackEvidence]
-    findings: list[FeedbackFinding] = Field(default_factory=list)
-    priority_ids: list[str] = Field(default_factory=list, max_length=3)
-    strength_ids: list[str] = Field(default_factory=list, max_length=3)
-    summary: CoachSummary | None = None
-    completed_batches: int = 0
-    total_batches: int = 0
+    boundaries: Literal["markers", "auto"]
+    turns: list[TurnRow]
+    measured: Coaching
+    coaching: Coaching | None = None  # the AI report, once requested
     input_tokens: int = 0
     output_tokens: int = 0
-    rejected_findings: int = 0
-    rejection_reasons: dict[str, int] = Field(default_factory=dict)
-    status: Literal["local", "partial", "complete"] = "local"
 
     @model_validator(mode="after")
     def consistent(self):
-        spans = {span.id: span for span in self.evidence}
-        ids = {finding.id for finding in self.findings}
-        if len(spans) != len(self.evidence) or len(ids) != len(self.findings):
-            raise ValueError("Duplicate report identifiers.")
-        if not set(self.priority_ids + self.strength_ids) <= ids:
-            raise ValueError("Summary references a missing finding.")
-        if (
-            self.summary
-            and not {
-                *(p.finding_id for p in self.summary.priorities),
-                *self.summary.strength_ids,
-            }
-            <= ids
-        ):
-            raise ValueError("Coach summary references a missing finding.")
-        for finding in self.findings:
-            if not finding.references:
-                raise ValueError("A finding must cite evidence.")
-            for ref in finding.references:
-                span = spans.get(ref.segment_id)
-                if span is None or not set(ref.frames) <= set(span.sample_frames):
-                    raise ValueError("A finding references missing evidence frames.")
-        if not 0 <= self.completed_batches <= self.total_batches:
-            raise ValueError("Invalid batch progress.")
+        numbers = {t.number for t in self.turns}
+        for coaching in (self.measured, self.coaching):
+            for item in [*coaching.work_on, *coaching.strengths] if coaching else []:
+                if not set(item.turns) <= numbers:
+                    raise ValueError("A coaching item refers to a missing turn.")
         return self
+
+    @property
+    def status(self) -> str:
+        return "complete" if self.coaching is not None else "local"
 
 
 class SavedFeedback(Record):
-    version: Literal[1] = SCHEMA_VERSION
+    version: Literal[2] = SCHEMA_VERSION
     context: FeedbackContext
     report: FeedbackReport | None = None
-    partial_report: FeedbackReport | None = None
     analysis_error: str = ""
     error_fingerprint: str = ""
