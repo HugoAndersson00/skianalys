@@ -9,7 +9,12 @@ from test_feedback import make_track
 
 from skianalys.core.feedback.analysis import make_report
 from skianalys.core.feedback.coach import AiCoaching, AiItem
-from skianalys.core.feedback.models import DEFAULT_MODEL, FeedbackContext, SavedFeedback
+from skianalys.core.feedback.models import (
+    DEFAULT_MODEL,
+    MODELS,
+    FeedbackContext,
+    SavedFeedback,
+)
 from skianalys.core.feedback.storage import feedback_path, load_feedback, save_feedback
 from skianalys.core.markers import Marker
 from skianalys.core.pose.track import save_track
@@ -189,13 +194,17 @@ def test_ai_settings_session_and_vault_preferences(window, monkeypatch):
     monkeypatch.setattr("skianalys.core.feedback.credentials.save_key", values.append)
 
     def accept(dialog):
+        assert [dialog.model.itemText(i) for i in range(dialog.model.count())] == list(MODELS)
+        assert dialog.model.currentText() == "gpt-6-luna" and "cheapest" in dialog.price.text()
         dialog.key.setText("new-session-key")
+        dialog.model.setCurrentIndex(dialog.model.findText("gpt-6.1-sol"))
+        assert "USD 2 per million input" in dialog.price.text()
         dialog.remember.setChecked(False)
         return dialog.DialogCode.Accepted
 
     monkeypatch.setattr("skianalys.ui.feedback_panel.AISettings.exec", accept)
     p.configure_ai()
-    assert p._api_key == "new-session-key"
+    assert p._api_key == "new-session-key" and p.model == "gpt-6.1-sol"
     assert values == [""]
     p.settings.sync()
     assert "new-session-key" not in str(p.settings.allKeys())

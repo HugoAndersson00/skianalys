@@ -236,7 +236,8 @@ ranked first. **Get AI coaching** sends key frames, the measurements and your co
 context to OpenAI in one request (default model `gpt-6-luna`, about a cent per run): the AI
 checks each finding on the frames, adds what the skeleton cannot see, maps screen sides to
 the athlete's own left and right and writes the coaching. Any number it quotes must match a
-measurement. Use your own API key under **More > AI settings**; keys stay in memory unless
+measurement. Use your own API key under **More > AI settings**, where you also pick the model
+(`gpt-6-luna`, `gpt-6.1-sol` or `gpt-6-astra`, or type another); keys stay in memory unless
 you choose Windows Credential Manager. Audio, athlete metadata, filenames and Garmin data
 are excluded; images can still identify a person or location. Requests use `store=false`.
 

@@ -32,7 +32,12 @@ from PySide6.QtWidgets import (
 from skianalys.core.feedback import credentials
 from skianalys.core.feedback.analysis import fingerprint, make_report, request_estimate
 from skianalys.core.feedback.knowledge import sources
-from skianalys.core.feedback.models import DEFAULT_MODEL, FeedbackContext, SavedFeedback
+from skianalys.core.feedback.models import (
+    DEFAULT_MODEL,
+    MODELS,
+    FeedbackContext,
+    SavedFeedback,
+)
 from skianalys.core.feedback.storage import load_feedback, save_feedback
 from skianalys.ui.feedback_job import FeedbackJob
 from skianalys.ui.feedback_view import details_html, overview_html, research_html
@@ -64,9 +69,18 @@ class AISettings(QDialog):
         self.key = QLineEdit(key)
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Paste your API key")
-        self.model = QLineEdit(model)
+        # The latest models to pick from; another model id can be typed in.
+        self.model = QComboBox()
+        self.model.setEditable(True)
+        self.model.addItems(list(MODELS))
+        self.model.setCurrentText(model)
+        self.price = QLabel()
+        self.price.setWordWrap(True)
+        self.model.currentTextChanged.connect(self._show_price)
+        self._show_price(model)
         form.addRow("API key", self.key)
         form.addRow("Vision model", self.model)
+        form.addRow("", self.price)
         layout.addLayout(form)
         self.remember = QCheckBox("Remember key in Windows Credential Manager")
         self.remember.setChecked(remembered)
@@ -85,6 +99,16 @@ class AISettings(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _show_price(self, model):
+        if model.strip() in MODELS:
+            input_price, output_price, note = MODELS[model.strip()]
+            self.price.setText(
+                f"{note.capitalize()}: USD {input_price:g} per million input tokens, "
+                f"{output_price:g} per million output tokens."
+            )
+        else:
+            self.price.setText("Another model: its cost isn't estimated; check its API pricing.")
 
 
 class FeedbackPanel(QWidget):
@@ -450,7 +474,8 @@ class FeedbackPanel(QWidget):
             return
         self._api_key = dialog.key.text().strip()
         old_model = self.model
-        self.settings.setValue("feedback/model", dialog.model.text().strip() or DEFAULT_MODEL)
+        chosen = dialog.model.currentText().strip()
+        self.settings.setValue("feedback/model", chosen or DEFAULT_MODEL)
         try:
             if dialog.remember.isChecked() or self._remembered:
                 credentials.save_key(self._api_key if dialog.remember.isChecked() else "")

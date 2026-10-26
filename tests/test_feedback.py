@@ -20,6 +20,7 @@ from skianalys.core.feedback.biomech.clip import measure_clip
 from skianalys.core.feedback.coach import AiCoaching, AiItem, validate
 from skianalys.core.feedback.models import (
     DEFAULT_MODEL,
+    MODELS,
     FeedbackContext,
     FeedbackReport,
     SavedFeedback,
@@ -189,6 +190,8 @@ def test_request_estimate_matches_the_single_request(report):
     images, requests, cost = request_estimate(report, DEFAULT_MODEL)
     assert images == 3 * len(report.turns) + 2 and requests == 1 and "USD" in cost
     assert "depends" in request_estimate(report, "custom-vision-model")[2]
+    costs = [float(request_estimate(report, m)[2].split()[2]) for m in MODELS]
+    assert costs == sorted(costs) and costs[0] < costs[-1]  # luna, sol, astra
     empty = report.model_copy(update={"turns": []})
     assert request_estimate(empty, DEFAULT_MODEL) == (0, 0, "")
 

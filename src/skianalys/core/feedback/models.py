@@ -15,6 +15,14 @@ SCHEMA_VERSION = 2
 ANALYSIS_VERSION = "5"
 PROMPT_VERSION = "4"
 DEFAULT_MODEL = "gpt-6-luna"
+# The latest models, offered in AI settings: id -> (USD per 1M input tokens, per 1M output
+# tokens, note). Prices as listed on 26 Oct 2026. Any other model can still be typed in;
+# its cost is then not estimated.
+MODELS = {
+    "gpt-6-luna": (0.10, 0.50, "fast and cheapest"),
+    "gpt-6.1-sol": (2.0, 10.0, "balanced"),
+    "gpt-6-astra": (10.0, 50.0, "strongest"),
+}
 View = Literal["auto", "frontal", "side"]
 Confidence = Literal["high", "medium", "low"]
 Facing = Literal["", "toward_camera", "away_from_camera", "changes", "unclear"]

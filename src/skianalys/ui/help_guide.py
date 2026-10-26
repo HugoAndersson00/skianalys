@@ -290,7 +290,9 @@ checks each measured finding on the frames, adds what the skeleton cannot see (s
 and carving, pole touch, gate clearing, line), decides whether you were filmed from the
 front or behind so sides become your own left and right, and writes the coaching. Any
 number it quotes must match a measurement. <b>More &gt; AI settings</b> takes your own
-OpenAI API key and model (default gpt-6-luna). Keys stay in memory unless you opt into
+OpenAI API key and lets you pick the model: gpt-6-luna (default, fast and cheapest),
+gpt-6.1-sol (balanced) or gpt-6-astra (strongest), with their prices; you can also type
+another model's name. Keys stay in memory unless you opt into
 Windows Credential Manager; API usage is billed by OpenAI. Audio, athlete metadata,
 filenames and Garmin readings are never sent, but images can identify the skier or place.</p>
 <p>The <b>Turns</b> tab lists every measured turn; double-click to seek, <b>Replay selected

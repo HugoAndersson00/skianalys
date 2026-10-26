@@ -16,6 +16,7 @@ from skianalys.core.feedback.biomech.rules import knowledge
 from skianalys.core.feedback.coach import MAX_COACH_TOKENS, MAX_TURNS
 from skianalys.core.feedback.models import (
     ANALYSIS_VERSION,
+    MODELS,
     PROMPT_VERSION,
     FeedbackContext,
     FeedbackReport,
@@ -109,9 +110,8 @@ def request_estimate(report: FeedbackReport, model: str) -> tuple[int, int, str]
         return 0, 0, ""
     images = 3 * turns + min(2, turns)
     # A generous estimate, not a billing cap. Unlisted model prices are never guessed.
-    prices = {"gpt-6-astra": (10, 50), "gpt-6-luna": (0.10, 0.50)}
-    if model in prices:
-        input_price, output_price = prices[model]
+    if model in MODELS:
+        input_price, output_price, _ = MODELS[model]
         tokens_in = images * IMAGE_TOKENS + TEXT_TOKENS
         estimate = (tokens_in * input_price + MAX_COACH_TOKENS * output_price) / 1_000_000
         cost = f"about USD {estimate:.2f} (estimate, includes maximum output allowance)"
