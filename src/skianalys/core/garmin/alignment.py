@@ -96,12 +96,13 @@ def matching_runs(
     calibration_for,
     fold: int | None = None,
 ) -> list[GarminBinding]:
-    """Only actual overlapping runs from the same explicitly identified skier."""
-    if not normalized_skier(athlete):
-        return []
+    """Runs that actually overlap the clip in time. A named skier only matches their own
+    watch sessions (never a teammate's); a clip with no skier matches any session, and
+    the caller links it only when exactly one run overlaps."""
+    skier = normalized_skier(athlete)
     matches = []
     for session in sessions:
-        if normalized_skier(session.owner) != normalized_skier(athlete):
+        if skier and normalized_skier(session.owner) != skier:
             continue
         calibration = calibration_for(session.session_id, camera_id)
         start = capture.utc_ms(calibration.timezone, fold) + calibration.correction_ms

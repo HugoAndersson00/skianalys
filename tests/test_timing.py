@@ -93,6 +93,15 @@ def test_compare_needs_two_common_points():
         ("HugoAGS241205 (2) (1).MP4", ("Hugo A", "2024-12-05", "GS", "", "(2) (1)")),
         ("HjalmarFolkessonGS241205 (2).MP4", ("Hjalmar Folkesson", "2024-12-05", "GS", "", "(2)")),
         ("Björnrike 260210 Hugo A åk 3.MP4", ("Hugo A", "2026-02-10", "", "Björnrike", "åk 3")),
+        # Camera and phone file names name no athlete.
+        ("Video.mov", ("", "", "", "", "")),
+        ("IMG_1234.MOV", ("", "", "", "", "")),
+        ("VID_20261027_142054.mp4", ("", "", "", "", "")),
+        ("PXL_20261027_132054123.mp4", ("", "", "", "", "")),
+        ("GX010123.MP4", ("", "", "", "", "")),
+        ("MVI_0042.MP4", ("", "", "", "", "")),
+        ("Video (2).mov", ("", "", "", "", "")),
+        ("Vida SL.MP4", ("Vida", "", "SL", "", "")),  # a real name starting like one
     ],
 )
 def test_guess_run_info(name, expected):

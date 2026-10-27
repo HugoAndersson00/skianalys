@@ -189,7 +189,23 @@ def test_skier_mismatch_requires_manual_selection(qtbot, garmin_window, camera_v
     SessionLibrary(camera_video.parent).import_fit(FIXTURE, "Erik")
     panel.refresh_library(auto_match=True)
     assert panel.binding is None
-    assert "No matching run" in panel.status.text()
+    assert "No run on Hugo A's watch" in panel.status.text()
+
+
+def test_phone_clip_matches_by_time_and_takes_the_wearer(qtbot, garmin_window, tmp_path):
+    # A phone names its files 'IMG_…': no skier, so the recording time decides.
+    video = write_video(
+        tmp_path / "IMG_0042.mp4",
+        [round(i * 1000 / 30) for i in range(90)],
+        metadata={"creation_time": "2026-10-25T09:00:06.000000Z"},
+    )
+    open_shown(qtbot, garmin_window, video)
+    assert garmin_window.document.data.run.athlete == ""
+    panel = import_recording(qtbot, garmin_window)
+    assert panel.binding.interval_id == "run-001"
+    assert garmin_window.document.data.run.athlete == "Hugo A"
+    garmin_window.document.undo_stack.undo()  # the skier, then the link, undo separately
+    assert garmin_window.document.data.run.athlete == ""
 
 
 def test_playback_gap_clears_readout_and_gps_dot(qtbot, garmin_window, camera_video):

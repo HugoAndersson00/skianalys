@@ -78,16 +78,27 @@ def test_middle_of_run_automatic_match(session):
     assert matches[0].alignment_source == "automatic"
 
 
-def test_skier_filter_does_not_guess_unknown_wearer(session):
-    for athlete in ("", "Erik"):
-        assert not matching_runs(
-            [session],
-            capture_at(EPOCH_MS + 6000),
-            1000,
-            athlete,
-            "Default camera",
-            lambda *_: CameraCalibration(),
-        )
+def test_a_named_skier_never_matches_someone_elses_watch(session):
+    assert not matching_runs(
+        [session],
+        capture_at(EPOCH_MS + 6000),
+        1000,
+        "Erik",
+        "Default camera",
+        lambda *_: CameraCalibration(),
+    )
+
+
+def test_a_clip_without_a_skier_matches_by_recording_time(session):
+    matches = matching_runs(
+        [session, replace(session, session_id="erik-watch", owner="Erik")],
+        capture_at(EPOCH_MS + 6000),
+        1000,
+        "",
+        "Default camera",
+        lambda *_: CameraCalibration(),
+    )
+    assert {m.session_id for m in matches} == {session.session_id, "erik-watch"}
 
 
 def test_multiple_matching_runs_are_returned_not_silently_chosen(session):

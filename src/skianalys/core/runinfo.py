@@ -40,6 +40,13 @@ _DATE = re.compile(r"(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)")  # YYMMDD
 _DISCIPLINE_BEFORE_DATE = re.compile(r"(SL|GS|SG|DH)(?=\d{6}(?!\d))")
 _DISCIPLINE = re.compile(r"(?<![A-Za-z])(SL|GS|SG|DH)(?![A-Za-z])")
 _RUN = re.compile(r"\b(åk\s*\d+)\b|(\(\d+\)(?:\s*\(\d+\))*)\s*$", re.IGNORECASE)
+# Names cameras and phones give their files ('IMG_1234', 'Video', 'VID_20261027_142054'):
+# they name no athlete, and taking them for one would block matching the skier's watch.
+_CAMERA_NAME = re.compile(
+    r"(?:img|vid|mvi|mov|dsc[fn]?|dji|gopr|gp|gx|gh|pxl|mah|clip|video|movie|film|"
+    r"trim|recording|screen ?recording|untitled)[\s_\-.]*[\d_\-.\s()]*",
+    re.IGNORECASE,
+)
 
 
 def _words(text: str) -> str:
@@ -58,6 +65,8 @@ def guess_run_info(video: str | Path) -> RunInfo:
     """
     stem = Path(video).stem
     info = RunInfo()
+    if _CAMERA_NAME.fullmatch(stem.strip()):
+        return info
 
     run = _RUN.search(stem)
     if run:

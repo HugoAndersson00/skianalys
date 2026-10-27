@@ -431,15 +431,27 @@ class GarminPanel(QWidget):
         except (CaptureTimeError, OSError, ValueError, TypeError, KeyError) as error:
             self.status.setText(str(error))
             return
+        athlete = self.document.data.run.athlete.strip()
         if len(matches) == 1:
             self.document.set_garmin(matches[0])
+            if not athlete:
+                # Matched by recording time alone: the clip shows the watch's wearer.
+                owner = next(
+                    s.owner for s in self.sessions if s.session_id == matches[0].session_id
+                )
+                self.document.set_run(replace(self.document.data.run, athlete=owner))
         elif len(matches) > 1:
             self.status.setText(
                 "Several runs overlap this clip. Choose the matching session and run."
             )
+        elif athlete:
+            self.status.setText(
+                f"No run on {athlete}'s watch overlaps this clip's recording time. "
+                "Check the skier in the run details, or choose a run manually."
+            )
         else:
             self.status.setText(
-                "No matching run for this skier and recording time. Choose a run manually."
+                "No watch run overlaps this clip's recording time. Choose a run manually."
             )
 
     def _session_selected(self, _index):
