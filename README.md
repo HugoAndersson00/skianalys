@@ -127,9 +127,10 @@ Athlete, date, discipline, place and run are guessed from the filename (e.g.
 
 ## Side by side
 
-**Side by side** (Ctrl+Shift+R) opens two video slots, A and B (the open video goes in A).
-Drop a video on a slot or press its **Open video...**; dropping two videos on the main
-window opens them side by side directly. Or tick two runs in **Compare runs** and press
+**Side by side** (Ctrl+Shift+R) shows two video slots, A and B, in the main window (the
+open video goes in A). Drop a video on a slot or press its **Open video...**; dropping two
+videos on the window opens them side by side directly. **Close side by side** (Ctrl+W)
+goes back to the single video. Or tick two runs in **Compare runs** and press
 **Side by side...**.
 
 - Each video has its **own timeline and controls**: play, step or scrub it on its own,
@@ -165,9 +166,9 @@ bar. The first time, the pose models (about 70 MB) are downloaded once.
   same spot, not as absolute 3D joint angles.
 - **Follow cam** (C, View → Follow skier): zooms in so the skier fills about half the
   view and keeps them centred while playing or stepping, on a smoothed camera path.
-  The wheel still zooms; dragging the view, C or Ctrl+0 stops it. The compare window
-  has **Follow skiers** for both runs, and video export can follow the skier too.
-- The compare window shows both runs' skeletons when both clips are tracked.
+  The wheel still zooms; dragging the view, C or Ctrl+0 stops it. The side by side
+  view has **Follow skiers** for both runs, and video export can follow the skier too.
+- Side by side shows both runs' skeletons when both clips are tracked.
 
 ## Ski path
 
@@ -182,7 +183,7 @@ snow (yellow, the midpoint of the boots).
 - **Analysis → Ski path style**: **Trail** (the last 2 s, fading) or **Whole run** (the
   part already skied solid, the rest faint). The choice is remembered.
 - Video export has a **Ski path** option, snapshots include it when it is on, and the
-  compare window has **Ski paths** for both runs.
+  side by side view has **Ski paths** for both runs.
 - Limits: the line breaks where the feet weren't found or a frame was too blurred to
   measure the camera. A camera that moves through space (rather than turning) causes
   parallax, so the line drifts slowly over long distances: compare lines within one

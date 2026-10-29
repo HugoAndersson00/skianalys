@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 from skianalys.core.clipdata import ClipData, save_clip_data
 from skianalys.core.markers import Marker
 from skianalys.core.timing import sync_points
-from skianalys.ui.compare_window import LAYOUTS, CompareWindow
+from skianalys.ui.compare_view import CTRL, LAYOUTS, CompareView
 
 # Test clips: 90 frames at 30 fps (0..2.967 s), 160x96.
 
@@ -30,7 +30,7 @@ def clips(tmp_path, cfr_video):
 
 @pytest.fixture
 def window(qtbot, clips):
-    w = CompareWindow(*clips)
+    w = CompareView(*clips)
     qtbot.addWidget(w)
     w.show()
     return w  # qtbot closes it (and the window deletes itself on close)
@@ -184,7 +184,7 @@ def drop(target, paths):
 
 @pytest.fixture
 def empty(qtbot):
-    w = CompareWindow()
+    w = CompareView()
     qtbot.addWidget(w)
     w.show()
     return w
@@ -289,15 +289,48 @@ def test_drop_on_the_main_window(qtbot, clips, tmp_path, monkeypatch):
     main.close()
 
 
-def test_side_by_side_from_the_main_window(qtbot, clips, tmp_path):
+def test_side_by_side_is_a_page_of_the_main_window(qtbot, clips, tmp_path):
+    from PySide6.QtWidgets import QApplication
+
     from skianalys.ui.main_window import MainWindow
 
     main = MainWindow(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
     qtbot.addWidget(main)
+    with qtbot.waitExposed(main):
+        main.show()
+    main.activateWindow()  # shortcuts only reach the active window
+    qtbot.waitUntil(main.isActiveWindow, timeout=3000)
     assert main.side_action.isEnabled()  # also before a video is open
     main.open_video(clips[0])
+    docks = main.timing_dock.isVisible()
+
     main.side_action.trigger()
-    window = next(w for w in main.findChildren(CompareWindow))
-    qtbot.addWidget(window)
-    assert window.paths == [clips[0], None]
+    view = main.compare_view
+    assert main.stack.currentWidget() is view
+    assert [w for w in QApplication.topLevelWidgets() if w.isVisible()] == [main]
+    assert view.paths == [clips[0], None]  # the open video goes in A
+    assert not main.timing_dock.isVisible()  # the video's panels are put away
+    assert view.menu.menuAction() in main.menuBar().actions()
+    assert main.windowTitle() == "Skianalys - Side by side - Hugo A (4)"
+
+    view.load(1, clips[1])
+    wait_shown(qtbot, view, 30, 45)
+    single = main.playback.index
+    QTest.keyClick(main, Qt.Key.Key_Right)  # the page's keys, not the single video's
+    wait_shown(qtbot, view, 31, 46)
+    assert main.playback.index == single
+
+    QTest.keyClick(main, Qt.Key.Key_W, CTRL)  # Ctrl+W: back to the video
+    assert main.compare_view is None
+    assert main.stack.currentWidget() is main.player_page
+    assert main.timing_dock.isVisible() == docks
+    assert view.menu.menuAction() not in main.menuBar().actions()
+    assert main.windowTitle() == "Skianalys - Oslo 260908 SL Hugo A (4).mp4"
+    QTest.keyClick(main, Qt.Key.Key_Right)
+    qtbot.waitUntil(lambda: main.playback.index == single + 1, timeout=3000)
+
+    assert drop(main.view.viewport(), clips)  # two videos: side by side, both in
+    assert main.compare_view.paths == list(clips)
+    main.compare_view.close_button.click()
+    assert main.compare_view is None
     main.close()

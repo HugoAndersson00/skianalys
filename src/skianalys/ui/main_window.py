@@ -44,7 +44,7 @@ from skianalys.ui.annotations import TOOL_HINTS, AnnotationLayer
 from skianalys.ui.annotations.toolbar import COLORS, DrawingToolBar, swatch
 from skianalys.ui.banner import Banner
 from skianalys.ui.compare_dialog import CompareDialog
-from skianalys.ui.compare_window import CompareWindow
+from skianalys.ui.compare_view import CompareView
 from skianalys.ui.document import ClipDocument
 from skianalys.ui.export_video import ExportDialog, run_with_progress
 from skianalys.ui.feedback_panel import FeedbackPanel
@@ -81,6 +81,7 @@ class MainWindow(QMainWindow):
         self.playback: Playback | None = None
         self.document: ClipDocument | None = None
         self._guide = None  # the user guide window, once opened
+        self.compare_view: CompareView | None = None  # the side by side page, while open
         self.layer: AnnotationLayer | None = None
         self.undo_group = QUndoGroup(self)
 
@@ -243,6 +244,7 @@ class MainWindow(QMainWindow):
 
         self._create_menus()
         self._create_toolbar()
+        self._group_single_video_actions()
         self.resizeDocks([self.timing_dock], [380], Qt.Orientation.Horizontal)
         self._default_layout = self.saveState(LAYOUT_VERSION)
         geometry = self.settings.value("geometry")
@@ -251,8 +253,8 @@ class MainWindow(QMainWindow):
         layout_state = self.settings.value("window_state")
         if layout_state is not None:
             self.restoreState(layout_state, LAYOUT_VERSION)
-        self._layout = None  # the panels' layout, kept while the start page shows
-        self._show_welcome(True)
+        self._layout = None  # the panels' layout, kept while the video page doesn't show
+        self._show_page(self.welcome)
         self._update_controls()
 
     def _show_garmin(self) -> None:
@@ -294,7 +296,9 @@ class MainWindow(QMainWindow):
             file_menu, "&Copy snapshot", QKeySequence("Ctrl+Shift+C"), self.copy_snapshot
         )
         file_menu.addSeparator()
-        self._add_action(file_menu, "&Quit", QKeySequence.StandardKey.Quit, self.close)
+        self.quit_action = self._add_action(
+            file_menu, "&Quit", QKeySequence.StandardKey.Quit, self.close
+        )
 
         edit_menu = self.menuBar().addMenu("&Edit")
         undo = self.undo_group.createUndoAction(self, "&Undo")
@@ -429,7 +433,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.garmin_dock.toggleViewAction())
         view_menu.addAction(self.feedback_dock.toggleViewAction())
         view_menu.addAction(self.drawing_toolbar.toggleViewAction())
-        view_menu.addAction("Reset panel layout", self.reset_layout)
+        self.reset_layout_action = view_menu.addAction("Reset panel layout", self.reset_layout)
         self.dark_action = view_menu.addAction("Dark theme")
         self.dark_action.setCheckable(True)
         self.dark_action.setChecked(self.settings.value("theme", "dark") == "dark")
@@ -452,7 +456,7 @@ class MainWindow(QMainWindow):
             lambda: self.view.zoom_by(1 / 1.5),
         )
 
-        help_menu = self.menuBar().addMenu("&Help")  # last, by convention
+        self.help_menu = help_menu = self.menuBar().addMenu("&Help")  # last, by convention
         self.guide_action = self._add_action(
             help_menu, "&User guide", QKeySequence("F1"), self.show_guide
         )
@@ -520,6 +524,21 @@ class MainWindow(QMainWindow):
         self.main_toolbar = bar
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
 
+    def _group_single_video_actions(self) -> None:
+        """The menu actions that work on the single video: off while side by side shows,
+        so its keys (Space, arrows, ...) are its own."""
+        keep = {
+            self.open_action, self.recent_menu.menuAction(), self.quit_action,
+            self.compare_action, self.side_action, self.reset_layout_action,
+            self.dark_action, *self.help_menu.actions(),
+        }  # fmt: skip
+        self.single_video_actions = QActionGroup(self)
+        self.single_video_actions.setExclusionPolicy(QActionGroup.ExclusionPolicy.None_)
+        for menu_action in self.menuBar().actions():
+            for action in menu_action.menu().actions():
+                if action not in keep and not action.isSeparator() and action.menu() is None:
+                    self.single_video_actions.addAction(action)
+
     def _add_action(self, menu: QMenu, text: str, shortcut, slot) -> QAction:
         # Window-wide (the default context), not application-wide: keys typed into a
         # dialog, like the text tool's, must not trigger playback shortcuts.
@@ -573,6 +592,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # show any probe/decode failure to the user
             QMessageBox.critical(self, "Could not open video", f"{path}\n\n{exc}")
             return
+        self.close_compare()
         if self.playback:
             self._stop_follow()
             self.playback.close()
@@ -581,10 +601,9 @@ class MainWindow(QMainWindow):
         playback.frame_shown.connect(self._on_frame_shown)
         playback.position_changed.connect(self.timeline.set_position)
         playback.state_changed.connect(self._update_controls)
-        self._show_welcome(False)  # first: loading the tracking may then show the Angles
+        self._show_page(self.player_page)  # first: loading the tracking may show the Angles
 
         info = playback.info
-        self.setWindowTitle(f"Skianalys - {info.path.name}")
         self.timeline.set_clip(info)  # before the document: this clears the markers
         self._open_document(path)
         playback.set_speed(self.speed_box.currentData())
@@ -611,35 +630,43 @@ class MainWindow(QMainWindow):
         self.timeline.set_clip(None)
         self.position_label.clear()
         self.clip_label.clear()
-        self.setWindowTitle("Skianalys")
-        self._show_welcome(True)
+        self._show_page(self.welcome)
         self._update_controls()
 
-    def _show_welcome(self, on: bool) -> None:
-        """The start page while no clip is open. The panels and drawing tools are put
-        away meanwhile and come back as they were."""
-        if on == (self.stack.currentWidget() is self.welcome) and self._layout is not None:
-            return
-        if on:
+    def _show_page(self, page: QWidget) -> None:
+        """The start page, the video, or side by side. The panels and drawing tools
+        belong to the video: they are put away meanwhile and come back as they were."""
+        if page is not self.player_page and self._layout is None:
             self._layout = self.saveState(LAYOUT_VERSION)
             for widget in (self.timing_dock, self.turns_dock, self.angle_dock,
                            self.garmin_dock, self.feedback_dock):
                 widget.hide()
             self.drawing_toolbar.hide()
+        if page is self.welcome:
             self.welcome.set_recent(self.recent_files())
-            self.stack.setCurrentWidget(self.welcome)
-        else:
-            self.stack.setCurrentWidget(self.player_page)
+        self.stack.setCurrentWidget(page)
+        if page is self.player_page:
             if self._layout is not None:
                 self.restoreState(self._layout, LAYOUT_VERSION)
                 self._layout = None
             self.view.setFocus()
         for action in self.clip_actions:
-            action.setEnabled(not on)
+            action.setEnabled(self.playback is not None)
+        self.single_video_actions.setEnabled(page is not self.compare_view)
+        self._update_title()
+
+    def _update_title(self) -> None:
+        page = self.stack.currentWidget()
+        if page is self.compare_view:
+            self.setWindowTitle(f"Skianalys - {self.compare_view.windowTitle()}")
+        elif page is self.player_page and self.playback:
+            self.setWindowTitle(f"Skianalys - {self.playback.info.path.name}")
+        else:
+            self.setWindowTitle("Skianalys")
 
     def reset_layout(self) -> None:
         """Panels and toolbars back where they started."""
-        if self.stack.currentWidget() is self.welcome:
+        if self.stack.currentWidget() is not self.player_page:
             self._layout = self._default_layout
         else:
             self.restoreState(self._default_layout, LAYOUT_VERSION)
@@ -697,12 +724,15 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        """One video opens here; two open side by side."""
+        """One video opens here; two open side by side (where side by side shows, the
+        videos go in its empty slots)."""
         paths = dropped_videos(event.mimeData())
         if not paths:
             return
         event.acceptProposedAction()
-        if len(paths) == 1:
+        if self.compare_view is not None:
+            self.compare_view.load_dropped(paths)
+        elif len(paths) == 1:
             self.open_video(paths[0])
         else:
             self.open_compare(paths[0], paths[1])
@@ -899,22 +929,40 @@ class MainWindow(QMainWindow):
 
     def side_by_side(self) -> None:
         """Two video slots: the open video (if any) in A, B empty to drop or open one."""
-        self.open_compare(self.document.video_path if self.document else None, None)
+        if self.compare_view is None:
+            self.open_compare(self.document.video_path if self.document else None, None)
 
-    def open_compare(
-        self, path_a: Path | None = None, path_b: Path | None = None
-    ) -> CompareWindow | None:
+    def open_compare(self, path_a: Path | None = None, path_b: Path | None = None) -> CompareView:
+        """Show the side by side page, with these videos in slots A and B."""
         if self.document:
-            self.document.save()  # the compare window reads the saved markers
+            self.document.save()  # side by side reads the saved markers
         if self.playback:
             self.playback.pause()
-        try:
-            window = CompareWindow(path_a, path_b, self)
-        except Exception as exc:
-            QMessageBox.critical(self, "Could not compare", str(exc))
-            return None
-        window.show()
-        return window
+        view = self.compare_view
+        if view is None:
+            view = self.compare_view = CompareView()
+            view.close_requested.connect(self.close_compare)
+            view.windowTitleChanged.connect(self._update_title)
+            self.stack.addWidget(view)
+            self.menuBar().insertMenu(self.help_menu.menuAction(), view.menu)
+            self.statusBar().clearMessage()  # e.g. a drawing tool hint for the video
+            self._show_page(view)
+        for i, path in enumerate((path_a, path_b)):
+            if path is not None:
+                view.load(i, path)  # says so if it can't be read
+        return view
+
+    def close_compare(self) -> None:
+        """Back from side by side to the video (or the start page); its videos close."""
+        view = self.compare_view
+        if view is None:
+            return
+        self.compare_view = None
+        self.menuBar().removeAction(view.menu.menuAction())
+        self._show_page(self.player_page if self.playback else self.welcome)
+        self.stack.removeWidget(view)
+        view.shutdown()
+        view.deleteLater()
 
     def export_timing(self) -> None:
         if not (self.document and self.document.data.markers):
@@ -1390,6 +1438,8 @@ class MainWindow(QMainWindow):
             self.pose_job.wait(5000)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("window_state", self._layout or self.saveState(LAYOUT_VERSION))
+        if self.compare_view is not None:
+            self.compare_view.shutdown()
         self._close_document()
         if self.playback:
             self.playback.close()

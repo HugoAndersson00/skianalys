@@ -67,11 +67,12 @@ KEYS = [
         ("T", "Track the skier (then click them)"),
         ("R", "Ski path on / off"),
     ]),
-    ("Compare window", [
+    ("Side by side", [
+        ("S", "Sync the videos at the frames they show"),
         (", / .", "Show run B one frame earlier / later (Ctrl: 10 frames)"),
         ("Home", "Back to the sync point"),
         ("C", "Follow both skiers"),
-        ("Ctrl+W", "Close the window"),
+        ("Ctrl+W", "Close side by side, back to the single video"),
     ]),
 ]  # fmt: skip
 
@@ -145,10 +146,11 @@ same common section.</li>
 </ul>
 
 <h2 id="side">Side by side</h2>
-<p>Press <b>Side by side</b> (Ctrl+Shift+R) for two video slots, A and B: the open video goes
-in A. Drop a video on a slot or press its <b>Open video...</b>; dropping two videos on the main
-window opens them side by side straight away. You can also tick two runs in Compare runs and
-press <b>Side by side...</b>.</p>
+<p>Press <b>Side by side</b> (Ctrl+Shift+R) for two video slots, A and B, in the same window:
+the open video goes in A. Drop a video on a slot or press its <b>Open video...</b>; dropping two
+videos on the window opens them side by side straight away. You can also tick two runs in
+Compare runs and press <b>Side by side...</b>. <b>Close side by side</b> (Ctrl+W) goes back to
+the single video, with its panels as they were.</p>
 <ul>
 <li>Each video has its <b>own timeline and controls</b> under it: play, step or scrub it on its
 own, e.g. to find the frame where each skier passes the same gate.</li>
@@ -180,7 +182,7 @@ legs consistent, but for a whole clip "left" may be the right leg.</p>
 <p>On a tracked clip, press <b>C</b> (View → Follow skier): the view zooms in so the skier fills
 about half of it and keeps them centred while playing or stepping, on a smoothed path. The
 mouse wheel still zooms. Dragging the view, <b>C</b> again or <b>Ctrl+0</b> stops it. The
-compare window has <b>Follow skiers</b>, and video export can follow the skier too.</p>
+side by side view has <b>Follow skiers</b>, and video export can follow the skier too.</p>
 
 <h2 id="skipath">Ski path</h2>
 <p>On a tracked clip, press <b>R</b> (Analysis → Show ski path) to see the line the skis take
@@ -189,7 +191,7 @@ camera pans, tilts and zooms and draws the line on the snow, not on the screen, 
 put relative to the gates while the camera follows the skier. Analysis → Ski path style
 switches between a <b>Trail</b> (the last 2 seconds, fading) and the <b>Whole run</b> (the
 part already skied solid, the rest faint). It is in video export and snapshots too, and the
-compare window has <b>Ski paths</b> for both runs.</p>
+side by side view has <b>Ski paths</b> for both runs.</p>
 <p>Clips tracked with an older version measure the camera motion first, once (about a minute
 for a typical clip; the progress is in the status bar). The line is the midpoint of the boots, so it
 breaks where the feet weren't found or a frame was too blurred to measure the camera. When

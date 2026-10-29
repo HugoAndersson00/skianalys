@@ -198,13 +198,13 @@ def test_export_dialog_offers_the_path(qtbot, window, tmp_path):
 
 
 def test_compare_window_shows_both_paths(qtbot, tmp_path, cfr_video):
-    from skianalys.ui.compare_window import CompareWindow
+    from skianalys.ui.compare_view import CompareView
 
     a = shutil.copy(cfr_video, tmp_path / "a.mp4")
     b = shutil.copy(cfr_video, tmp_path / "b.mp4")
     tracked(a)
     tracked(b, with_camera=False)
-    w = CompareWindow(a, b)
+    w = CompareView(a, b)
     qtbot.addWidget(w)
     w.show()
     qtbot.waitUntil(lambda: w.playbacks[0].shown_index >= 0, timeout=3000)

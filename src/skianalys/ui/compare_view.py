@@ -1,5 +1,6 @@
-"""Two videos side by side (or over-under, or overlaid): each plays on its own, and once
-synced at a shared moment the shared controls play both on one clock."""
+"""Two videos side by side (or over-under, or overlaid), as a page of the main window:
+each plays on its own, and once synced at a shared moment the shared controls play both
+on one clock."""
 
 from __future__ import annotations
 
@@ -16,9 +17,10 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QSplitter,
     QStackedWidget,
@@ -242,10 +244,14 @@ class ClipPane(QWidget):
             self.videos_dropped.emit(paths)
 
 
-class CompareWindow(QMainWindow):
+class CompareView(QWidget):
     """Video A and video B. Each plays on its own with the controls under it; Sync lines
     them up at the frames they show (or at a gate both runs have), and the shared
-    controls at the bottom then play both on one clock (see SyncedPair)."""
+    controls at the bottom then play both on one clock (see SyncedPair).
+
+    Its keys are in ``menu``, for the window to show while this page is up."""
+
+    close_requested = Signal()
 
     def __init__(
         self,
@@ -254,9 +260,7 @@ class CompareWindow(QMainWindow):
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAcceptDrops(True)
-        self.resize(1500, 900)
         self.paths: list[Path | None] = [None, None]
         self.data = [ClipData(), ClipData()]
         self.names = ["", ""]
@@ -294,12 +298,11 @@ class CompareWindow(QMainWindow):
             self.splitter.addWidget(pane)
         self._build_toolbar()
         self._build_transport()
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 6)
+        layout.addWidget(self.toolbar)
         layout.addWidget(self.splitter, 1)
         layout.addWidget(self.shared_bar)
-        self.setCentralWidget(central)
         self._build_menu()
 
         for i, path in enumerate((path_a, path_b)):
@@ -311,9 +314,8 @@ class CompareWindow(QMainWindow):
     # --- building ------------------------------------------------------------------------
 
     def _build_toolbar(self) -> None:
-        bar = QToolBar("Compare", self)
+        self.toolbar = bar = QToolBar("Side by side", self)
         bar.setMovable(False)
-        self.addToolBar(bar)
         self.layout_box = QComboBox()
         self.layout_box.addItems(LAYOUTS)
         self.layout_box.currentIndexChanged.connect(self._apply_layout)
@@ -351,6 +353,13 @@ class CompareWindow(QMainWindow):
         )
         self.show_ski_paths.toggled.connect(self._toggle_ski_paths)
         bar.addWidget(self.show_ski_paths)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
+        self.close_button = QPushButton("Close side by side")
+        self.close_button.setToolTip("Back to the single video (Ctrl+W)")
+        self.close_button.clicked.connect(lambda: self.close_requested.emit())
+        bar.addWidget(self.close_button)
         for widget in bar.findChildren(QWidget):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -428,18 +437,13 @@ class CompareWindow(QMainWindow):
         transport.addLayout(controls)
 
     def _build_menu(self) -> None:
-        file_menu = self.menuBar().addMenu("&File")
+        """The page's keys. They are actions of the page too, so they work while it shows
+        (and only then), with or without the menu in a menu bar."""
+        self.menu = menu = QMenu("&Side by side", self)
         for text, key, slot in [
-            ("Open video A...", "Ctrl+O", lambda: self.choose(0)),
-            ("Open video B...", "Ctrl+Shift+O", lambda: self.choose(1)),
-            ("Close", "Ctrl+W", self.close),
-        ]:
-            action = QAction(text, self)
-            action.setShortcut(QKeySequence(key))
-            action.triggered.connect(lambda _=False, s=slot: s())
-            file_menu.addAction(action)
-        menu = self.menuBar().addMenu("&Playback")
-        for text, key, slot in [
+            ("Open video A...", None, lambda: self.choose(0)),
+            ("Open video B...", None, lambda: self.choose(1)),
+            (None, None, None),
             ("Play / pause both", "Space", self._both_toggle),
             ("Play forward (again: faster)", "L", lambda: self._both("forward")),
             ("Pause", "K", lambda: self._both("pause")),
@@ -459,11 +463,18 @@ class CompareWindow(QMainWindow):
             ("B ten frames later", CTRL | Qt.Key.Key_Period, lambda: self._nudge(10)),
             ("Fit both to window", "Ctrl+0", self._fit),
             ("Follow skiers", "C", lambda: self.follow.setChecked(not self.follow.isChecked())),
+            (None, None, None),
+            ("Close side by side", "Ctrl+W", lambda: self.close_requested.emit()),
         ]:
+            if text is None:
+                menu.addSeparator()
+                continue
             action = QAction(text, self)
-            action.setShortcut(QKeySequence(key))
+            if key is not None:
+                action.setShortcut(QKeySequence(key))
             action.triggered.connect(lambda _=False, s=slot: s())
             menu.addAction(action)
+            self.addAction(action)
 
     # --- opening videos ------------------------------------------------------------------
 
@@ -766,10 +777,7 @@ class CompareWindow(QMainWindow):
 
     def _update_all(self) -> None:
         names = [n for n in self.names if n]
-        self.setWindowTitle(
-            f"Compare - {self.names[0]} vs {self.names[1]}" if len(names) == 2
-            else "Side by side" + (f" - {names[0]}" if names else "")
-        )  # fmt: skip
+        self.setWindowTitle("Side by side" + (f" - {' vs '.join(names)}" if names else ""))
         self.follow.setEnabled(any(cam.available for cam in self.follow_cams))
         if not self.follow.isEnabled():
             self.follow.setChecked(False)
@@ -848,10 +856,14 @@ class CompareWindow(QMainWindow):
             self.speed_box.setCurrentIndex(SPEEDS.index(pair.speed))
             self.speed_box.blockSignals(False)
 
-    def closeEvent(self, event) -> None:
-        if self.pair is not None:
-            self.pair.close()
-        for playback in self.playbacks:
+    def shutdown(self) -> None:
+        """Stop playing and close both videos (before the page goes away)."""
+        self._end_pair()
+        for i, playback in enumerate(self.playbacks):
             if playback is not None:
                 playback.close()
+                self.playbacks[i] = None
+
+    def closeEvent(self, event) -> None:  # shown on its own, e.g. in tests
+        self.shutdown()
         super().closeEvent(event)

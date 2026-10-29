@@ -119,13 +119,13 @@ def test_no_follow_cam_without_tracking(qtbot, tmp_path, cfr_video):
 
 
 def test_compare_window_follows_both(qtbot, tmp_path, cfr_video):
-    from skianalys.ui.compare_window import CompareWindow
+    from skianalys.ui.compare_view import CompareView
 
     a = shutil.copy(cfr_video, tmp_path / "a.mp4")
     b = shutil.copy(cfr_video, tmp_path / "b.mp4")
     for video in (a, b):
         save_track(video, synthetic_track())
-    w = CompareWindow(a, b)
+    w = CompareView(a, b)
     qtbot.addWidget(w)
     w.show()
     qtbot.waitUntil(lambda: w.playbacks[0].shown_index >= 0, timeout=3000)
