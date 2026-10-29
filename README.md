@@ -127,12 +127,18 @@ Athlete, date, discipline, place and run are guessed from the filename (e.g.
 
 ## Side by side
 
-**Timing → Side by side with...** (Ctrl+Shift+R) picks a second video, or tick two runs
-in **Compare runs** and press **Side by side...**. The compare window plays both runs
-on one clock, lined up at a moment they share:
+**Side by side** (Ctrl+Shift+R) opens two video slots, A and B (the open video goes in A).
+Drop a video on a slot or press its **Open video...**; dropping two videos on the main
+window opens them side by side directly. Or tick two runs in **Compare runs** and press
+**Side by side...**.
 
-- **Sync at**: a gate both runs have (the first common gate by default), start, finish,
-  or the clips' first frames.
+- Each video has its **own timeline and controls**: play, step or scrub it on its own,
+  e.g. to find where each skier passes the same gate.
+- **Sync** (S) lines the videos up at the frames they show; the shared controls at the
+  bottom then play and step both on one clock. After moving one video on its own, the
+  shared controls keep it where it is and bring the other one along (or press Sync again).
+- **at**: sync at a gate both runs have (the first common gate by default), start, finish,
+  or the clips' first frames instead.
 - **, / .** show B one frame earlier / later (Ctrl for 10 frames) to fine-tune the sync.
 - **View**: side by side, over-under, or **overlay** (B half-transparent on top of A).
   In overlay, Alt+drag moves B and Alt+wheel scales it to line up the two camera views;

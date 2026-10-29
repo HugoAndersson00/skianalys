@@ -61,7 +61,7 @@ KEYS = [
         ("M", "Free mark"),
         ("Ctrl+Left / Ctrl+Right", "Previous / next marker"),
         ("Ctrl+R", "Compare runs"),
-        ("Ctrl+Shift+R", "Side by side with another run"),
+        ("Ctrl+Shift+R", "Side by side: two videos, played on their own or in sync"),
     ]),
     ("Analysis", [
         ("T", "Track the skier (then click them)"),
@@ -145,11 +145,20 @@ same common section.</li>
 </ul>
 
 <h2 id="side">Side by side</h2>
-<p>Tick two runs in Compare runs and press <b>Side by side...</b>, or use <b>Timing → Side by side
-with...</b> (Ctrl+Shift+R). Both runs play on one clock, lined up at a moment they share:</p>
+<p>Press <b>Side by side</b> (Ctrl+Shift+R) for two video slots, A and B: the open video goes
+in A. Drop a video on a slot or press its <b>Open video...</b>; dropping two videos on the main
+window opens them side by side straight away. You can also tick two runs in Compare runs and
+press <b>Side by side...</b>.</p>
 <ul>
-<li><b>Sync at</b>: a gate both runs have (the first one by default), the start, the finish, or
-the clips' first frames. <b>,</b> and <b>.</b> move run B one frame (Ctrl: 10) to fine-tune.</li>
+<li>Each video has its <b>own timeline and controls</b> under it: play, step or scrub it on its
+own, e.g. to find the frame where each skier passes the same gate.</li>
+<li><b>Sync</b> (S) lines the videos up at the frames they show. The shared controls at the
+bottom (and Space, the arrow keys, J / K / L) then play and step both on one clock.</li>
+<li><b>at</b>: sync at a gate both runs have (the first one by default), the start, the finish,
+or the clips' first frames instead. <b>,</b> and <b>.</b> move B one frame (Ctrl: 10) to
+fine-tune.</li>
+<li>Moved one video on its own after syncing? Press Sync again to keep the new frames together,
+or use the shared controls: that video stays put and the other one lines up with it.</li>
 <li><b>View</b>: side by side, over-under, or <b>overlay</b> (B half-transparent on top of A).
 In overlay, Alt+drag moves B and Alt+wheel scales it to line up two camera framings.</li>
 <li><b>Skeletons</b> and <b>Follow skiers</b> work as in the main window.</li>

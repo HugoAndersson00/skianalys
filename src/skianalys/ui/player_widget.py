@@ -81,6 +81,9 @@ class PlayerView(QGraphicsView):
         self._pan_from: QPointF | None = None
         self.input_handler = None  # an AnnotationLayer, once a clip is open
         self.viewport().setMouseTracking(True)  # angle tool previews follow the mouse
+        # The scene takes no drops: let dropped files through to the window to open them.
+        self.setAcceptDrops(False)
+        self.viewport().setAcceptDrops(False)
 
     def show_image(self, image: np.ndarray) -> None:
         resized = image.shape[:2] != (

@@ -79,7 +79,7 @@ class WelcomePage(QWidget):
         self.open_button.setDefault(True)
         self.open_button.setStyleSheet("font-size: 11pt; padding: 6px 22px;")
         self.open_button.clicked.connect(self.open_requested)
-        drop = QLabel("or drag a video file onto this window  ·  Ctrl+O")
+        drop = QLabel("or drag a video onto this window (two: side by side)  ·  Ctrl+O")
         self._muted.append(drop)
         open_row = QHBoxLayout()
         open_row.addWidget(self.open_button)

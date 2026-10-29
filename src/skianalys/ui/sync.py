@@ -74,6 +74,12 @@ class SyncedPair(QObject):
         self._update_range()
         self.seek_time(0.0)
 
+    def hold(self, i: int) -> None:
+        """Keep clip i on the frame it shows now (it was moved on its own) and bring the
+        other clip to the same synced time."""
+        clip = self.clips[i]
+        self.seek_time(clip.info.time_of(clip.index) - self.offset(i))
+
     def nudge_b(self, frames: int) -> None:
         """Shift B against A by whole frames (fine-tuning the sync)."""
         self.nudge += frames
@@ -189,6 +195,5 @@ class SyncedPair(QObject):
             self.pause()
 
     def close(self) -> None:
+        """Stop driving the clips (they belong to the caller, who closes them)."""
         self._timer.stop()
-        for clip in self.clips:
-            clip.close()

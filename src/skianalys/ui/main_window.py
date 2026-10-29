@@ -60,9 +60,9 @@ from skianalys.ui.theme import apply_theme, muted
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.timing_panel import TimingPanel
 from skianalys.ui.turns_panel import TurnsPanel
+from skianalys.ui.video_files import VIDEO_FILTER, dropped_videos
 from skianalys.ui.welcome import WelcomePage
 
-VIDEO_FILTER = "Video (*.mp4 *.mov *.m4v *.avi *.mkv *.mts);;All files (*)"
 MAX_RECENT = 10
 LAYOUT_VERSION = 1  # of the saved window layout (toolbars and panels)
 
@@ -371,11 +371,10 @@ class MainWindow(QMainWindow):
             timing_menu, "Compare runs...", QKeySequence("Ctrl+R"), self.compare_runs
         )
         self.side_action = self._add_action(
-            timing_menu, "Side by side with...", QKeySequence("Ctrl+Shift+R"), self.side_by_side
+            timing_menu, "Side by side...", QKeySequence("Ctrl+Shift+R"), self.side_by_side
         )
         self.clip_actions += [
             self.compare_action,
-            self.side_action,
             self._add_action(
                 timing_menu, "Export timing as CSV...", QKeySequence(), self.export_timing
             ),
@@ -484,7 +483,8 @@ class MainWindow(QMainWindow):
             (self.compare_action, "compare", "Compare runs",
              "Compare the timing of the runs in this folder (Ctrl+R)"),
             (self.side_action, "side_by_side", "Side by side",
-             "Watch another run next to this one, in sync (Ctrl+Shift+R)"),
+             "Two videos next to each other: play each on its own, or sync them and "
+             "play both together (Ctrl+Shift+R)"),
             None,
             (self.copy_snapshot_action, "snapshot", "Snapshot",
              "Copy the frame on screen, with drawings and overlays, to paste anywhere "
@@ -689,13 +689,23 @@ class MainWindow(QMainWindow):
         self._set_pose(None)
 
     def dragEnterEvent(self, event) -> None:
-        if event.mimeData().hasUrls():
+        if dropped_videos(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if dropped_videos(event.mimeData()):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        urls = event.mimeData().urls()
-        if urls and urls[0].isLocalFile():
-            self.open_video(urls[0].toLocalFile())
+        """One video opens here; two open side by side."""
+        paths = dropped_videos(event.mimeData())
+        if not paths:
+            return
+        event.acceptProposedAction()
+        if len(paths) == 1:
+            self.open_video(paths[0])
+        else:
+            self.open_compare(paths[0], paths[1])
 
     # --- playback wiring -----------------------------------------------------------------
 
@@ -888,18 +898,12 @@ class MainWindow(QMainWindow):
             self.open_compare(*dialog.side_by_side)
 
     def side_by_side(self) -> None:
-        """Pick a second video to watch next to the current one."""
-        if not self.document:
-            QMessageBox.information(self, "Side by side", "Open a video first.")
-            return
-        current = self.document.video_path
-        other, _ = QFileDialog.getOpenFileName(
-            self, "Compare with which run?", str(current.parent), VIDEO_FILTER
-        )
-        if other:
-            self.open_compare(current, Path(other))
+        """Two video slots: the open video (if any) in A, B empty to drop or open one."""
+        self.open_compare(self.document.video_path if self.document else None, None)
 
-    def open_compare(self, path_a: Path, path_b: Path) -> CompareWindow | None:
+    def open_compare(
+        self, path_a: Path | None = None, path_b: Path | None = None
+    ) -> CompareWindow | None:
         if self.document:
             self.document.save()  # the compare window reads the saved markers
         if self.playback:

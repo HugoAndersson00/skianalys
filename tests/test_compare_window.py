@@ -164,3 +164,140 @@ def test_opened_from_compare_runs(qtbot, clips, tmp_path, monkeypatch):
     main.compare_runs()
     assert opened == [(clips[1], clips[0])]  # the open clip goes on the left
     main.close()
+
+
+def drop(target, paths):
+    """Drag files onto ``target`` and drop them, as from Explorer."""
+    from PySide6.QtCore import QMimeData, QPoint, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+    from PySide6.QtWidgets import QApplication
+
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    action, none = Qt.DropAction.CopyAction, Qt.MouseButton.NoButton
+    enter = QDragEnterEvent(QPoint(5, 5), action, mime, none, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(target, enter)
+    dropped = QDropEvent(QPointF(5, 5), action, mime, none, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(target, dropped)
+    return enter.isAccepted() and dropped.isAccepted()
+
+
+@pytest.fixture
+def empty(qtbot):
+    w = CompareWindow()
+    qtbot.addWidget(w)
+    w.show()
+    return w
+
+
+def test_opens_with_two_empty_slots(qtbot, empty, clips):
+    assert empty.pair is None and empty.playbacks == [None, None]
+    for pane in empty.panes:
+        assert pane.stack.currentWidget() is pane.placeholder
+        assert not pane.play_button.isEnabled()
+    assert not empty.sync_button.isEnabled()
+    assert "Open video A and B" in empty.position_label.text()
+
+    assert empty.load(0, clips[0])
+    assert empty.pair is None  # one video: it plays, but there is nothing to sync yet
+    assert empty.panes[0].stack.currentWidget() is empty.panes[0].view
+    assert "Open video B" in empty.position_label.text()
+    QTest.keyClick(empty, Qt.Key.Key_Right)  # the shared keys work on the only video
+    qtbot.waitUntil(lambda: empty.playbacks[0].shown_index == 1, timeout=3000)
+
+    assert empty.load(1, clips[1])
+    assert empty.pair is not None and empty.sync_button.isEnabled()
+    assert empty.sync_box.currentText() == "Gate 3"
+    wait_shown(qtbot, empty, 30, 45)
+
+
+def test_each_video_plays_on_its_own(qtbot, window):
+    wait_shown(qtbot, window, 30, 45)
+    next_b = window.panes[1].buttons[3]
+    next_b.click()
+    next_b.click()
+    wait_shown(qtbot, window, 30, 47)  # only B moved
+    assert "B moved on its own" in window.position_label.text()
+    window.panes[0].timeline.scrubbed.emit(10)
+    wait_shown(qtbot, window, 10, 47)
+
+    window.panes[0].play_button.click()
+    assert window.playbacks[0].playing and not window.playbacks[1].playing
+    qtbot.waitUntil(lambda: window.playbacks[0].shown_index > 12, timeout=3000)
+    window.panes[0].play_button.click()
+    assert not window.playbacks[0].playing
+    assert window.playbacks[1].shown_index == 47
+
+
+def test_sync_button_lines_up_the_frames_shown(qtbot, window):
+    window.panes[0].timeline.scrubbed.emit(10)
+    window.panes[1].timeline.scrubbed.emit(20)
+    wait_shown(qtbot, window, 10, 20)
+    window.sync_button.click()
+    assert window.sync_box.currentText() == "Synced frames"
+    assert window.position_label.text() == "+0.00 s from Synced frames"
+    window.together_buttons[2].click()  # both one frame on
+    wait_shown(qtbot, window, 11, 21)
+    window.pair.step(5)
+    wait_shown(qtbot, window, 16, 26)
+
+    # Sync again elsewhere: the same entry, new frames.
+    window.panes[1].timeline.scrubbed.emit(40)
+    window.sync_button.click()
+    assert [window.sync_box.itemText(i) for i in range(window.sync_box.count())].count(
+        "Synced frames"
+    ) == 1
+    window.pair.step(1)
+    wait_shown(qtbot, window, 17, 41)
+
+
+def test_shared_controls_carry_on_from_a_video_moved_alone(qtbot, window):
+    wait_shown(qtbot, window, 30, 45)  # synced at gate 3
+    for _ in range(5):
+        window.panes[1].buttons[3].click()
+    wait_shown(qtbot, window, 30, 50)
+    QTest.keyClick(window, Qt.Key.Key_Right)  # B stays, A lines up with it, both step
+    wait_shown(qtbot, window, 36, 51)
+    assert window.position_label.text().endswith("from Gate 3")
+
+
+def test_drop_videos_on_the_slots(qtbot, empty, clips):
+    assert drop(empty.panes[1].view.viewport(), [clips[0]])  # through the picture
+    assert empty.paths == [None, clips[0]]
+    assert drop(empty.panes[0], [clips[1], clips[0]])  # two: this slot, then the other
+    assert empty.paths == [clips[1], clips[0]]
+    assert empty.pair is not None
+    assert not drop(empty.panes[0], [clips[0].with_suffix(".txt")])  # not a video
+    assert empty.paths == [clips[1], clips[0]]
+
+
+def test_drop_on_the_main_window(qtbot, clips, tmp_path, monkeypatch):
+    from skianalys.ui.main_window import MainWindow
+
+    main = MainWindow(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(main)
+    main.show()
+    assert drop(main.welcome, [clips[0]])
+    assert main.document.video_path == clips[0]
+    assert drop(main.view.viewport(), [clips[1]])  # onto the video that is open
+    assert main.document.video_path == clips[1]
+
+    opened = []
+    monkeypatch.setattr(main, "open_compare", lambda a, b: opened.append((a, b)))
+    assert drop(main.view.viewport(), clips)
+    assert opened == [clips]
+    main.close()
+
+
+def test_side_by_side_from_the_main_window(qtbot, clips, tmp_path):
+    from skianalys.ui.main_window import MainWindow
+
+    main = MainWindow(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(main)
+    assert main.side_action.isEnabled()  # also before a video is open
+    main.open_video(clips[0])
+    main.side_action.trigger()
+    window = next(w for w in main.findChildren(CompareWindow))
+    qtbot.addWidget(window)
+    assert window.paths == [clips[0], None]
+    main.close()
