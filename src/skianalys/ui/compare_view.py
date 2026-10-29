@@ -8,8 +8,8 @@ import logging
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtGui import QAction, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -156,7 +156,7 @@ class ClipPane(QWidget):
         self.open_button.setToolTip(f"Choose the video for {role} (or drop one here)")
         self.open_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.open_button.clicked.connect(lambda: self.open_requested.emit())
-        top = QHBoxLayout()
+        self.top = top = QHBoxLayout()
         top.setContentsMargins(4, 0, 0, 0)
         top.addWidget(self.header, 1)
         top.addWidget(self.open_button)
@@ -167,10 +167,7 @@ class ClipPane(QWidget):
             "<p>Drop a video here<br>or press <b>Open video...</b></p>"
         )
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setStyleSheet(
-            f"QLabel {{ border: 2px dashed {muted().name()}; border-radius: 8px; }}"
-        )
-        self.stack = QStackedWidget()
+        self.stack = QStackedWidget()  # sized to the video's shape by CompareView
         self.stack.addWidget(self.placeholder)
         self.stack.addWidget(self.view)
 
@@ -202,21 +199,45 @@ class ClipPane(QWidget):
         ]  # fmt: skip
         self.speed_box = _speed_box()
         self.speed_box.setToolTip(f"Speed of {role} when it plays on its own")
-        controls = QHBoxLayout()
+        self.controls = controls = QHBoxLayout()  # one row, to leave the height to the video
         controls.setSpacing(2)
         for button in self.buttons:
             controls.addWidget(button)
-        controls.addStretch()
+        controls.addWidget(self.timeline, 1)
         controls.addWidget(self.speed_box)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(2)
         layout.addLayout(top)
-        layout.addWidget(self.stack, 1)
-        layout.addWidget(self.timeline)
+        layout.addWidget(self.stack)
         layout.addLayout(controls)
+        self._apply_colours()
         self.set_loaded(False)
+
+    def chrome_height(self) -> int:
+        """The pane's height besides the video."""
+        margins = self.layout().contentsMargins()
+        return (
+            self.top.sizeHint().height()
+            + self.controls.sizeHint().height()
+            + 2 * self.layout().spacing()
+            + margins.top()
+            + margins.bottom()
+        )
+
+    def _apply_colours(self) -> None:
+        # Where the picture doesn't reach (a short, wide window; zoomed out to the edge),
+        # the page's own colour rather than black bars.
+        self.view.setBackgroundBrush(self.palette().color(QPalette.ColorRole.Window))
+        self.placeholder.setStyleSheet(
+            f"QLabel {{ border: 2px dashed {muted().name()}; border-radius: 8px; }}"
+        )
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange:  # dark / light theme
+            self._apply_colours()
 
     def set_loaded(self, loaded: bool) -> None:
         self.stack.setCurrentWidget(self.view if loaded else self.placeholder)
@@ -296,13 +317,15 @@ class CompareView(QWidget):
         self.splitter = QSplitter()
         for pane in self.panes:
             self.splitter.addWidget(pane)
+        self.splitter.splitterMoved.connect(lambda *_: self._fit_videos())
         self._build_toolbar()
         self._build_transport()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 6)
         layout.addWidget(self.toolbar)
-        layout.addWidget(self.splitter, 1)
+        layout.addWidget(self.splitter)
         layout.addWidget(self.shared_bar)
+        layout.addStretch(1)  # spare height goes under the controls, not around the videos
         self._build_menu()
 
         for i, path in enumerate((path_a, path_b)):
@@ -708,7 +731,44 @@ class CompareView(QWidget):
             action.setVisible(overlay)
         if overlay and self._last_b is not None:
             self._show_b(*self._last_b)
+        self._fit_videos()
         self._update_labels()
+
+    def _fit_videos(self) -> None:
+        """Give the video areas the videos' own shape, as large as the page allows: the
+        picture fills its area (no bars around it) and its controls sit right under it.
+        The taller of the two shapes decides, so the videos line up."""
+        overlay = LAYOUTS[self.layout_box.currentIndex()] == "Overlay"
+        clips = self.playbacks[:1] if overlay else self.playbacks
+        aspect = max(
+            (p.info.height / p.info.width for p in clips if p is not None and p.info.width),
+            default=9 / 16,
+        )
+        panes = [pane for pane in self.panes if not pane.isHidden()]
+        width = min(pane.width() for pane in panes) - 4  # less the pane's margins
+        if width <= 0:
+            return  # not laid out yet
+        rows = (
+            2 if self.splitter.orientation() == Qt.Orientation.Vertical and len(panes) == 2 else 1
+        )
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        outside = (
+            self.toolbar.sizeHint().height()
+            + self.shared_bar.sizeHint().height()
+            + 3 * layout.spacing()
+            + margins.top()
+            + margins.bottom()
+            + (self.splitter.handleWidth() if rows == 2 else 0)
+        )
+        room = (self.height() - outside) / rows - panes[0].chrome_height()
+        height = max(int(min(width * aspect, room)), 60)
+        for pane in self.panes:
+            pane.stack.setFixedHeight(height)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_videos()
 
     def _place_overlay(self) -> None:
         """Scale B to cover A's frame, at the same position."""
@@ -784,6 +844,7 @@ class CompareView(QWidget):
         self.show_ski_paths.setEnabled(any(p.path is not None for p in self.ski_paths))
         if self.pair is None:
             self.nudge_label.clear()
+        self._fit_videos()
         for i in range(2):
             self._update_clip_controls(i)
         self._update_labels()

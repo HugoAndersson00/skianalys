@@ -310,6 +310,7 @@ def test_side_by_side_is_a_page_of_the_main_window(qtbot, clips, tmp_path):
     assert [w for w in QApplication.topLevelWidgets() if w.isVisible()] == [main]
     assert view.paths == [clips[0], None]  # the open video goes in A
     assert not main.timing_dock.isVisible()  # the video's panels are put away
+    assert not main.main_toolbar.isVisible() and not main.statusBar().isVisible()
     assert view.menu.menuAction() in main.menuBar().actions()
     assert main.windowTitle() == "Skianalys - Side by side - Hugo A (4)"
 
@@ -324,6 +325,7 @@ def test_side_by_side_is_a_page_of_the_main_window(qtbot, clips, tmp_path):
     assert main.compare_view is None
     assert main.stack.currentWidget() is main.player_page
     assert main.timing_dock.isVisible() == docks
+    assert main.main_toolbar.isVisible() and main.statusBar().isVisible()
     assert view.menu.menuAction() not in main.menuBar().actions()
     assert main.windowTitle() == "Skianalys - Oslo 260908 SL Hugo A (4).mp4"
     QTest.keyClick(main, Qt.Key.Key_Right)
@@ -334,3 +336,34 @@ def test_side_by_side_is_a_page_of_the_main_window(qtbot, clips, tmp_path):
     main.compare_view.close_button.click()
     assert main.compare_view is None
     main.close()
+
+
+def test_videos_fill_their_area(qtbot, window):
+    """The video areas take the videos' own shape (160x96 here): no bars around them,
+    controls right under them, and everything fits in a short window too."""
+    from PySide6.QtGui import QPalette
+
+    def settle():
+        qtbot.wait(50)
+
+    window.resize(1000, 1000)  # tall: as wide as the panes allow
+    settle()
+    width = min(pane.width() for pane in window.panes) - 4  # both get the same height
+    for pane in window.panes:
+        assert pane.stack.height() == int(width * 0.6)
+        assert pane.view.backgroundBrush().color() == pane.palette().color(
+            QPalette.ColorRole.Window
+        )
+    assert window.shared_bar.geometry().bottom() < window.height()
+
+    window.resize(1400, 420)  # wide and short: as tall as the page allows
+    settle()
+    for pane in window.panes:
+        assert pane.stack.height() < (pane.width() - 4) * 0.6
+    assert window.shared_bar.geometry().bottom() <= window.height()
+
+    window.resize(1000, 900)
+    window.layout_box.setCurrentIndex(LAYOUTS.index("Over-under"))
+    settle()
+    assert window.panes[1].geometry().bottom() < window.splitter.height()
+    assert window.shared_bar.geometry().bottom() <= window.height()

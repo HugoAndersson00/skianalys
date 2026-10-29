@@ -652,7 +652,11 @@ class MainWindow(QMainWindow):
             self.view.setFocus()
         for action in self.clip_actions:
             action.setEnabled(self.playback is not None)
-        self.single_video_actions.setEnabled(page is not self.compare_view)
+        side_by_side = page is self.compare_view
+        self.single_video_actions.setEnabled(not side_by_side)
+        # Its toolbar would be all greyed out there: the room goes to the videos instead.
+        self.main_toolbar.setVisible(not side_by_side)
+        self.statusBar().setVisible(not side_by_side)
         self._update_title()
 
     def _update_title(self) -> None:
