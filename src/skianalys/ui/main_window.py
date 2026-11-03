@@ -125,6 +125,9 @@ class MainWindow(QMainWindow):
             pb(Playback.toggle_loop),
         )
         self.loop_button.setCheckable(True)
+        self.fullscreen_button = icon_button(
+            "fullscreen", "Fullscreen", "Fullscreen (F11)", lambda: self.fullscreen_action.toggle()
+        )
         self.timeline = Timeline()
         self.timeline.scrubbed.connect(self._on_scrub)
         self.timeline.marker_moved.connect(self._move_marker)
@@ -142,6 +145,7 @@ class MainWindow(QMainWindow):
         controls.addStretch()
         controls.addWidget(self.speed_box)
         controls.addWidget(self.loop_button)
+        controls.addWidget(self.fullscreen_button)
         transport = QVBoxLayout()
         transport.setContentsMargins(8, 0, 8, 4)
         transport.setSpacing(0)
@@ -254,6 +258,8 @@ class MainWindow(QMainWindow):
         if layout_state is not None:
             self.restoreState(layout_state, LAYOUT_VERSION)
         self._layout = None  # the panels' layout, kept while the video page doesn't show
+        self._windowed_layout = None  # the panels' layout, kept during fullscreen
+        self._angles_after_fullscreen = False  # tracked in fullscreen: show the Angles after it
         self._show_page(self.welcome)
         self._update_controls()
 
@@ -446,6 +452,12 @@ class MainWindow(QMainWindow):
         self.follow_action.setCheckable(True)
         self.follow_action.setEnabled(False)
         self.follow_action.toggled.connect(self._set_follow)
+        self.fullscreen_action = self._add_action(
+            view_menu, "Fullscreen", QKeySequence("F11"), lambda: None
+        )
+        self.fullscreen_action.setCheckable(True)
+        self.fullscreen_action.toggled.connect(self._set_fullscreen)
+        self.clip_actions.append(self.fullscreen_action)
         self._add_action(
             view_menu, "Zoom in", QKeySequence.StandardKey.ZoomIn, lambda: self.view.zoom_by(1.5)
         )
@@ -636,12 +648,10 @@ class MainWindow(QMainWindow):
     def _show_page(self, page: QWidget) -> None:
         """The start page, the video, or side by side. The panels and drawing tools
         belong to the video: they are put away meanwhile and come back as they were."""
+        self.fullscreen_action.setChecked(False)  # first: it has put the panels away too
         if page is not self.player_page and self._layout is None:
             self._layout = self.saveState(LAYOUT_VERSION)
-            for widget in (self.timing_dock, self.turns_dock, self.angle_dock,
-                           self.garmin_dock, self.feedback_dock):
-                widget.hide()
-            self.drawing_toolbar.hide()
+            self._hide_panels()
         if page is self.welcome:
             self.welcome.set_recent(self.recent_files())
         self.stack.setCurrentWidget(page)
@@ -658,6 +668,44 @@ class MainWindow(QMainWindow):
         self.main_toolbar.setVisible(not side_by_side)
         self.statusBar().setVisible(not side_by_side)
         self._update_title()
+
+    def _hide_panels(self) -> None:
+        for widget in (self.timing_dock, self.turns_dock, self.angle_dock,
+                       self.garmin_dock, self.feedback_dock, self.drawing_toolbar):
+            widget.hide()
+
+    def _set_fullscreen(self, on: bool) -> None:
+        """Only the video and its controls, on the whole screen. Toggling the state flag
+        keeps a maximized window maximized afterwards, which showFullScreen() wouldn't."""
+        # A hidden menu bar or toolbar turns its actions' keys off: the window keeps them on.
+        keys = [a for menu in self.menuBar().actions() for a in menu.menu().actions()]
+        keys += self.drawing_toolbar.tool_actions.values()
+        if on:
+            self._windowed_layout = self.saveState(LAYOUT_VERSION)
+            self._hide_panels()
+            self.main_toolbar.hide()
+            self.menuBar().hide()
+            self.statusBar().hide()
+            self.addActions(keys)
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowFullScreen)
+            self.view.setFocus()  # a hidden panel may have had it
+            self.banner.show_message("<b>Fullscreen</b> · F11 or Esc leaves it", 2500, bottom=True)
+        else:
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowFullScreen)
+            for action in keys:
+                self.removeAction(action)
+            self.menuBar().show()
+            self.statusBar().show()
+            self.restoreState(self._windowed_layout, LAYOUT_VERSION)
+            self._windowed_layout = None
+            if self._angles_after_fullscreen:
+                self._angles_after_fullscreen = False
+                self._show_angles()
+        set_icon(self.fullscreen_button, "fullscreen_exit" if on else "fullscreen")
+        self.fullscreen_button.setText("Leave fullscreen" if on else "Fullscreen")
+        self.fullscreen_button.setToolTip(
+            "Leave fullscreen (F11 or Esc)" if on else "Fullscreen (F11)"
+        )
 
     def _update_title(self) -> None:
         page = self.stack.currentWidget()
@@ -783,7 +831,8 @@ class MainWindow(QMainWindow):
 
     def _update_controls(self) -> None:
         pb = self.playback
-        for widget in (*self.transport_buttons, self.speed_box, self.loop_button, self.timeline):
+        for widget in (*self.transport_buttons, self.speed_box, self.loop_button,
+                       self.fullscreen_button, self.timeline):
             widget.setEnabled(pb is not None)
         if pb is None:
             return
@@ -821,8 +870,8 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         if self._picking:
             self._end_pick("Tracking cancelled")
-        elif self.layer:
-            self.layer.escape()
+        elif not (self.layer and self.layer.escape()):
+            self.fullscreen_action.setChecked(False)  # nothing to cancel
 
     def _drawing_menu(self, drawing_id: str, global_pos: QPoint) -> None:
         layer, pb = self.layer, self.playback
@@ -1097,12 +1146,16 @@ class MainWindow(QMainWindow):
         )
         self._update_analysis()
         if self.pose is not None and not self.angle_dock.isVisible():
-            self.angle_dock.show()
-            self.resizeDocks(
-                [self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical
-            )
+            if self.fullscreen_action.isChecked():
+                self._angles_after_fullscreen = True
+            else:
+                self._show_angles()
         self.delete_pose_action.setEnabled(self.pose is not None)
         self.skeleton_action.setEnabled(self.pose is not None)
+
+    def _show_angles(self) -> None:
+        self.angle_dock.show()
+        self.resizeDocks([self.angle_dock], [max(220, self.height() // 4)], Qt.Orientation.Vertical)
 
     # --- technique metrics ----------------------------------------------------------------
 
@@ -1440,6 +1493,7 @@ class MainWindow(QMainWindow):
         if self.pose_job:
             self.pose_job.cancel()
             self.pose_job.wait(5000)
+        self.fullscreen_action.setChecked(False)  # the next start shouldn't be fullscreen
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("window_state", self._layout or self.saveState(LAYOUT_VERSION))
         if self.compare_view is not None:

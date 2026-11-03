@@ -237,14 +237,18 @@ class AnnotationLayer(QObject):
             self.view.scene().removeItem(self._creating)
             self._creating = None
 
-    def escape(self) -> None:
-        """Esc: abandon the drawing in progress, else deselect, else go back to Select."""
+    def escape(self) -> bool:
+        """Esc: abandon the drawing in progress, else deselect, else go back to Select.
+        Returns False if there was nothing of the kind to do."""
         if self._creating is not None:
             self.cancel_creation()
         elif self.selected_id is not None:
             self.select(None)
-        else:
+        elif self.tool != "select":
             self.set_tool("select")
+        else:
+            return False
+        return True
 
     # --- hit testing ---------------------------------------------------------------------
 

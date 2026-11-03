@@ -44,6 +44,7 @@ KEYS = [
         ("Mouse wheel", "Zoom around the pointer (Ctrl+Plus / Ctrl+Minus: around the centre)"),
         ("Drag", "Pan while zoomed in (middle button always)"),
         ("Ctrl+0 or double-click", "Fit to window"),
+        ("F11", "Fullscreen on / off (Esc also leaves it)"),
         ("C", "Follow cam on / off"),
         ("B", "Show / hide the skeleton"),
         ("F1", "This guide"),
@@ -51,7 +52,7 @@ KEYS = [
     ("Drawing", [
         ("1-8", "Select, Line, Arrow, Angle, Circle, Freehand, Text, Vertical reference"),
         ("Shift (while drawing)", "Snap lines and arrows to 45°"),
-        ("Esc", "Cancel the drawing in progress, deselect, or back to Select"),
+        ("Esc", "Cancel the drawing in progress, deselect, back to Select, or leave fullscreen"),
         ("Delete", "Delete the selected drawing (else the markers on this frame)"),
         ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
     ]),
@@ -100,6 +101,9 @@ video editors: J plays backwards, K pauses, L plays forward; press J or L again 
 off and <b>X</b> clears it.</li>
 <li><b>Zoom</b> with the mouse wheel and drag to pan; double-click or <b>Ctrl+0</b> fits the
 video again. Click or drag on the timeline to jump.</li>
+<li><b>Fullscreen</b>: <b>F11</b> or the button right of the speed box shows only the video and
+its controls. All the keys still work. F11 or <b>Esc</b> brings the panels back as they were;
+so does opening another video or side by side.</li>
 </ul>
 
 <h2 id="draw">Drawing (telestrator)</h2>

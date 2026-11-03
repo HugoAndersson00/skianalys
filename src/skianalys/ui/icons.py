@@ -35,6 +35,10 @@ ICONS = {
     f'<circle cx="7" cy="20.5" r="2" {FILLED}/>',
     "follow": '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3'
     'M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>',
+    "fullscreen": '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4'
+    'M9 20H5a1 1 0 0 1-1-1v-4"/>',
+    "fullscreen_exit": '<path d="M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M20 15h-4'
+    'a1 1 0 0 0-1 1v4M9 20v-4a1 1 0 0 0-1-1H4"/>',
     "compare": '<path d="M3 20h18"/><path d="M6 20v-6M11 20V6M16 20v-9"/>',
     "side_by_side": '<rect x="3" y="4" width="8" height="16" rx="1.5"/>'
     '<rect x="13" y="4" width="8" height="16" rx="1.5"/>',

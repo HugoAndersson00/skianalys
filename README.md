@@ -72,6 +72,7 @@ source code).
 | Mouse wheel | Zoom around the pointer (Ctrl+Plus / Ctrl+Minus zoom the centre) |
 | Drag (zoomed) | Pan |
 | Ctrl+0 or double-click | Fit to window |
+| F11 | Fullscreen on / off: only the video and its controls (Esc also leaves it) |
 | C | Follow cam: zoom in and keep the tracked skier centred (see Body tracking) |
 | R | Ski path on / off (see Ski path) |
 

@@ -97,6 +97,16 @@ class FakeJob(QObject):
         pass
 
 
+def test_tracked_in_fullscreen_shows_the_angles_after_it(qtbot, tmp_path, clip):
+    w = make_window(qtbot, tmp_path, clip)
+    w.fullscreen_button.click()
+    assert w.isFullScreen()
+    w._set_pose(synthetic_track())
+    assert w.pose is not None and not w.angle_dock.isVisible()  # the video keeps the screen
+    w.fullscreen_button.click()
+    assert not w.isFullScreen() and w.angle_dock.isVisible()
+
+
 def test_pick_the_skier_then_track(qtbot, tmp_path, clip, monkeypatch):
     monkeypatch.setattr(main_window_module, "PoseJob", FakeJob)
     w = make_window(qtbot, tmp_path, clip)

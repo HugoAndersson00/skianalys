@@ -64,6 +64,7 @@ class Playback(QObject):
     def close(self) -> None:
         self._timer.stop()
         self.loader.close()
+        self._seq_of.clear()  # a frame still on its way is not to be shown any more
 
     # --- position ------------------------------------------------------------------------
 
