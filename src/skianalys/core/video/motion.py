@@ -169,9 +169,14 @@ def fit_similarity(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
     return np.array([[a, -b, t[0]], [b, a, t[1]], [0, 0, 1.0]])
 
 
-def simplest_model(src: np.ndarray, dst: np.ndarray) -> np.ndarray | None:
+def simplest_fit(
+    src: np.ndarray, dst: np.ndarray, noise_px: float = NOISE_PX, shift_only: bool = True
+) -> tuple[np.ndarray, np.ndarray, float] | None:
     """The simplest camera model the patch movements support: a shift, shift + zoom
-    (+ rotation), or a full homography (e.g. a wide-angle camera tilting)."""
+    (+ rotation), or a full homography (e.g. a wide-angle camera tilting). A richer
+    model must leave a misfit above ``noise_px`` to be chosen; ``shift_only=False``
+    starts from shift + zoom. Returns the model, which points agree with it, and their
+    misfit (RMS, in the points' units)."""
     fitted = robust_homography(src, dst)
     if fitted is None:
         return None
@@ -180,11 +185,164 @@ def simplest_model(src: np.ndarray, dst: np.ndarray) -> np.ndarray | None:
     shift = np.median(d - s, axis=0)
     models = [translation(*shift), fit_similarity(s, d), homography]
     best, best_error = None, None
-    for model in models:
-        error = np.sqrt(np.nanmean(np.sum((apply_homography(model, s) - d) ** 2, axis=1)))
-        if best is None or (best_error > NOISE_PX and error < MODEL_GAIN * best_error):
+    for model in models if shift_only else models[1:]:
+        error = float(np.sqrt(np.nanmean(np.sum((apply_homography(model, s) - d) ** 2, axis=1))))
+        if best is None or (best_error > noise_px and error < MODEL_GAIN * best_error):
             best, best_error = model, error
-    return best
+    return best, keep, best_error
+
+
+def simplest_model(src: np.ndarray, dst: np.ndarray) -> np.ndarray | None:
+    """simplest_fit's model only."""
+    fitted = simplest_fit(src, dst)
+    return None if fitted is None else fitted[0]
+
+
+def downscale_factor(width: int, target: int = TARGET_WIDTH) -> int:
+    return max(1, round(width / target))
+
+
+def downscale(gray: np.ndarray, factor: int) -> np.ndarray:
+    """Block-average ``gray`` by ``factor`` (float32). Downscaled pixel (i, j) covers
+    full-resolution pixels around ``j * factor + (factor - 1) / 2`` (see to_full)."""
+    return _downscale(gray, factor)
+
+
+def to_full(small_points: np.ndarray, factor: int) -> np.ndarray:
+    """Downscaled pixel coordinates -> full-resolution pixel coordinates."""
+    return np.asarray(small_points, np.float64) * factor + (factor - 1) / 2
+
+
+def scaling(factor: int) -> np.ndarray:
+    """3x3: full-resolution pixels -> downscaled pixels (the inverse of to_full)."""
+    offset = (factor - 1) / 2
+    return np.array(
+        [[1 / factor, 0, -offset / factor], [0, 1 / factor, -offset / factor], [0, 0, 1]]
+    )
+
+
+def skier_mask(shape: tuple[int, int], box, factor: int) -> np.ndarray:
+    """(h, w) bool for a downscaled frame: False on the skier's ``box`` (full-resolution
+    x1, y1, x2, y2) plus a margin, True elsewhere."""
+    mask = np.ones(shape, bool)
+    if box is not None and not np.isnan(np.asarray(box, float)).any():
+        x1, y1, x2, y2 = (float(v) for v in box)
+        mx, my = MASK_MARGIN * (x2 - x1), MASK_MARGIN * (y2 - y1)
+        r0, r1 = int(max(0, (y1 - my) / factor)), int(np.ceil((y2 + my) / factor))
+        c0, c1 = int(max(0, (x1 - mx) / factor)), int(np.ceil((x2 + mx) / factor))
+        mask[r0:r1, c0:c1] = False
+    return mask
+
+
+_PATCH_WINDOW = np.outer(np.hanning(PATCH), np.hanning(PATCH)).astype(np.float32)
+
+
+def patch_centres(shape: tuple[int, int], step: int = PATCH_STEP) -> list[tuple[int, int]]:
+    """The grid of patch centres (x, y) for a downscaled frame of ``shape`` (h, w)."""
+    h, w = shape
+    half = PATCH // 2
+    return [
+        (x, y) for y in range(half, h - half + 1, step) for x in range(half, w - half + 1, step)
+    ]
+
+
+def patch_spectrum(small: np.ndarray, mask: np.ndarray, x: int, y: int):
+    """Spectrum of the patch centred on (x, y), or None where it can't be matched."""
+    half = PATCH // 2
+    if x - half < 0 or y - half < 0:
+        return None
+    patch = small[y - half : y + half, x - half : x + half]
+    keep = mask[y - half : y + half, x - half : x + half]
+    if patch.shape != (PATCH, PATCH) or keep.mean() < 0.8 or patch[keep].std() < 1.0:
+        return None  # off the frame, on the skier, or plain snow without texture
+    return np.fft.rfft2((patch - patch[keep].mean()) * keep * _PATCH_WINDOW)
+
+
+def _patches(small: np.ndarray, mask: np.ndarray, xs: np.ndarray, ys: np.ndarray):
+    """Spectra of the patches centred on (xs, ys), and which of them can be matched (on
+    the frame, mostly background, not plain snow without texture). See patch_spectrum."""
+    h, w = small.shape
+    half = PATCH // 2
+    usable = (xs - half >= 0) & (ys - half >= 0) & (xs + half <= w) & (ys + half <= h)
+    # Whole windows from strided views: much cheaper than indexing every pixel.
+    top = np.clip(ys, half, h - half) - half
+    left = np.clip(xs, half, w - half) - half
+    windows = np.lib.stride_tricks.sliding_window_view
+    patches = windows(small, (PATCH, PATCH))[top, left]
+    keep = windows(mask, (PATCH, PATCH))[top, left]
+    count = keep.sum(axis=(1, 2))
+    usable &= count >= 0.8 * PATCH * PATCH
+    safe = np.maximum(count, 1)
+    mean = (patches * keep).sum(axis=(1, 2)) / safe
+    centred = (patches - mean[:, None, None]) * keep
+    std = np.sqrt((centred**2).sum(axis=(1, 2)) / safe)
+    usable &= std >= 1.0
+    return np.fft.rfft2(centred * _PATCH_WINDOW, axes=(1, 2)), usable
+
+
+def _peak_offsets(left: np.ndarray, centre: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """_peak_offset for many peaks at once."""
+    positive = (left > 0) & (centre > 0) & (right > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        logs = [
+            np.where(positive, np.log(np.where(positive, v, 1)), v) for v in (left, centre, right)
+        ]
+        left, centre, right = logs
+        denominator = left - 2 * centre + right
+        offset = 0.5 * (left - right) / denominator
+    return np.where(denominator < 0, offset, 0.0)
+
+
+def match_patches(
+    reference_small: np.ndarray,
+    reference_mask: np.ndarray,
+    current_small: np.ndarray,
+    current_mask: np.ndarray,
+    shift=(0.0, 0.0),
+    centres: list[tuple[int, int]] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Background patches of the current (downscaled) frame and where each one lies in
+    the reference, searched around the global ``shift``. Returns (src, dst), (N, 2) in
+    downscaled pixels; patches without a clear match are left out.
+
+    All patches are correlated at once (one batched FFT): the same as _correlate on each
+    pair of patch_spectrum, many times faster."""
+    grid = np.array(
+        centres if centres is not None else patch_centres(current_small.shape), int
+    ).reshape(-1, 2)
+    empty = np.zeros((0, 2))
+    if not len(grid):
+        return empty, empty
+    sx, sy = int(round(shift[0])), int(round(shift[1]))
+    xs, ys = grid[:, 0], grid[:, 1]
+    current, ok = _patches(current_small, current_mask, xs, ys)
+    reference, ok_reference = _patches(reference_small, reference_mask, xs + sx, ys + sy)
+    ok &= ok_reference
+    if not ok.any():
+        return empty, empty
+    xs, ys, current, reference = xs[ok], ys[ok], current[ok], reference[ok]
+    cross = reference * np.conj(current)
+    cross /= np.abs(cross) + 1e-9
+    surface = np.fft.irfft2(cross, s=(PATCH, PATCH), axes=(1, 2))
+    n = len(surface)
+    flat = surface.reshape(n, -1)
+    peak = np.argmax(flat, axis=1)
+    row, col = np.divmod(peak, PATCH)
+    index = np.arange(n)
+    top = flat[index, peak]
+    quality = top / (flat.std(axis=1) + 1e-12)
+    dy = row + _peak_offsets(
+        surface[index, row - 1, col], top, surface[index, (row + 1) % PATCH, col]
+    )
+    dx = col + _peak_offsets(
+        surface[index, row, col - 1], top, surface[index, row, (col + 1) % PATCH]
+    )
+    dy = np.where(dy > PATCH / 2, dy - PATCH, dy)
+    dx = np.where(dx > PATCH / 2, dx - PATCH, dx)
+    good = (quality >= PATCH_QUALITY) & (np.maximum(np.abs(dx), np.abs(dy)) <= PATCH / 4)
+    src = np.stack([xs[good], ys[good]], axis=1).astype(float)
+    dst = np.stack([xs[good] + sx + dx[good], ys[good] + sy + dy[good]], axis=1)
+    return src, dst
 
 
 @dataclass
@@ -200,17 +358,11 @@ class MotionEstimator:
 
     def __init__(self, frame_size: tuple[int, int]) -> None:
         width, height = frame_size
-        self.factor = max(1, round(width / TARGET_WIDTH))
+        self.factor = downscale_factor(width)
         h, w = height // self.factor, width // self.factor
         self.shape = (h, w)
         self.window = np.outer(np.hanning(h), np.hanning(w)).astype(np.float32)
-        self.patch_window = np.outer(np.hanning(PATCH), np.hanning(PATCH)).astype(np.float32)
-        half = PATCH // 2
-        self.centres = [
-            (x, y)
-            for y in range(half, h - half + 1, PATCH_STEP)
-            for x in range(half, w - half + 1, PATCH_STEP)
-        ]
+        self.centres = patch_centres(self.shape)
         self.limit = REANCHOR_FRACTION * min(w, h)  # downscaled pixels
         self.anchor: _Frame | None = None
         self.previous: _Frame | None = None
@@ -222,50 +374,20 @@ class MotionEstimator:
 
     def _full(self, small_points: np.ndarray) -> np.ndarray:
         """Downscaled pixel centres -> full-resolution pixel coordinates."""
-        return small_points * self.factor + (self.factor - 1) / 2
+        return to_full(small_points, self.factor)
 
     def _prepare(self, gray: np.ndarray, box) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         small = _downscale(gray, self.factor)
-        mask = np.ones(small.shape, bool)
-        if box is not None and not np.isnan(box).any():
-            x1, y1, x2, y2 = (float(v) for v in box)
-            mx, my = MASK_MARGIN * (x2 - x1), MASK_MARGIN * (y2 - y1)
-            f = self.factor
-            r0, r1 = int(max(0, (y1 - my) / f)), int(np.ceil((y2 + my) / f))
-            c0, c1 = int(max(0, (x1 - mx) / f)), int(np.ceil((x2 + mx) / f))
-            mask[r0:r1, c0:c1] = False
+        mask = skier_mask(small.shape, box, self.factor)
         masked = (small - small[mask].mean()) * mask if mask.any() else small
         return small, mask, np.fft.rfft2(masked * self.window)
 
-    def _patch_spectrum(self, small, mask, x, y):
-        half = PATCH // 2
-        patch = small[y - half : y + half, x - half : x + half]
-        keep = mask[y - half : y + half, x - half : x + half]
-        if patch.shape != (PATCH, PATCH) or keep.mean() < 0.8 or patch[keep].std() < 1.0:
-            return None  # off the frame, on the skier, or plain snow without texture
-        return np.fft.rfft2((patch - patch[keep].mean()) * keep * self.patch_window)
-
     def _homography(self, anchor: _Frame, small, mask, shift) -> np.ndarray | None:
         """This frame -> anchor, from patch correspondences around the global ``shift``."""
-        src, dst = [], []
-        sx, sy = int(round(shift[0])), int(round(shift[1]))
-        for x, y in self.centres:
-            current = self._patch_spectrum(small, mask, x, y)
-            reference = (
-                self._patch_spectrum(anchor.small, anchor.mask, x + sx, y + sy)
-                if current is not None
-                else None
-            )
-            if reference is None:
-                continue
-            residual, quality = _correlate(reference, current, (PATCH, PATCH))
-            if quality < PATCH_QUALITY or np.abs(residual).max() > PATCH / 4:
-                continue
-            src.append((x, y))
-            dst.append((x + sx + residual[0], y + sy + residual[1]))
+        src, dst = match_patches(anchor.small, anchor.mask, small, mask, shift, self.centres)
         if len(src) < MIN_PATCHES:
             return None
-        return simplest_model(self._full(np.array(src, float)), self._full(np.array(dst, float)))
+        return simplest_model(self._full(src), self._full(dst))
 
     def add(self, gray: np.ndarray, box=None) -> tuple[np.ndarray, float]:
         small, mask, spectrum = self._prepare(gray, box)

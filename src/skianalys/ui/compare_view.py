@@ -8,7 +8,7 @@ import logging
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -39,11 +40,12 @@ from skianalys.core.timing import sync_points
 from skianalys.core.video.motion import MIN_QUALITY
 from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.icons import icon_button, set_icon
+from skianalys.ui.overlay import MODES, PinSession, RunOverlay
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import FrameItem, PlayerView
 from skianalys.ui.pose_view import PoseOverlay, SkiPathOverlay
 from skianalys.ui.sync import SyncedPair
-from skianalys.ui.theme import muted
+from skianalys.ui.theme import muted, warning_colour
 from skianalys.ui.timeline import Timeline, format_time
 from skianalys.ui.video_files import VIDEO_FILTER, dropped_videos
 
@@ -54,7 +56,6 @@ ROLES = ("A", "B")
 OWN_SYNC = "Synced frames"  # the sync point set with the Sync button
 CTRL = Qt.KeyboardModifier.ControlModifier
 CACHE_BYTES = 256 * 2**20  # per clip: two clips are open at once
-ALIGN_WHEEL_STEP = 1.02  # overlay scale per wheel notch
 
 
 def _load_pose(path: Path, fps: float) -> tuple[Pose | None, object]:
@@ -89,52 +90,6 @@ def _speed_box() -> QComboBox:
     box.setCurrentIndex(SPEEDS.index(1.0))
     box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     return box
-
-
-class OverlayAligner:
-    """Input handler for the overlay view: Alt+drag moves the overlaid run, Alt+wheel
-    scales it around the pointer. Everything else falls through to pan and zoom."""
-
-    tool = "select"
-
-    def __init__(self, item: FrameItem) -> None:
-        self.item = item
-        self.enabled = False
-        self._from: QPointF | None = None
-
-    def _active(self, modifiers) -> bool:
-        return self.enabled and bool(modifiers & Qt.KeyboardModifier.AltModifier)
-
-    def press(self, pos, button, modifiers, global_pos) -> bool:
-        if button == Qt.MouseButton.LeftButton and self._active(modifiers):
-            self._from = pos
-            return True
-        return False
-
-    def move(self, pos, buttons, modifiers) -> bool:
-        if self._from is None:
-            return False
-        self.item.moveBy(pos.x() - self._from.x(), pos.y() - self._from.y())
-        self._from = pos
-        return True
-
-    def release(self, pos, button, modifiers) -> bool:
-        if self._from is None:
-            return False
-        self._from = None
-        return True
-
-    def double_click(self, pos, button, modifiers, global_pos) -> bool:
-        return False
-
-    def wheel(self, pos, delta, modifiers) -> bool:
-        if not self._active(modifiers):
-            return False
-        local = self.item.mapFromScene(pos)  # keep the point under the mouse fixed
-        scale = self.item.scale() * ALIGN_WHEEL_STEP ** (delta / 120)
-        self.item.setScale(scale)
-        self.item.setPos(pos - local * scale)
-        return True
 
 
 class ClipPane(QWidget):
@@ -289,12 +244,16 @@ class CompareView(QWidget):
         self.pair: SyncedPair | None = None  # once both videos are open
         self._moved: int | None = None  # the video last moved on its own, since syncing
         self.panes = (ClipPane("A"), ClipPane("B"))
-        # Overlay mode: B's frames (and skeleton) on top of A's view.
+        # Overlay mode: B's frames (and skeleton) on top of A's view, lined up with A's
+        # gates by run_overlay. The item's own coordinates are B's frame pixels.
         view_a = self.panes[0].view
         self.overlay = FrameItem()
         self.overlay.setZValue(5)
         self.overlay.setVisible(False)
         view_a.scene().addItem(self.overlay)
+        self.run_overlay = RunOverlay(self.overlay, self)
+        self.poses = [None, None]
+        self.pins: PinSession | None = None
         self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
         self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
         self.follow_cams = tuple(FollowCam(pane.view) for pane in self.panes)
@@ -309,10 +268,7 @@ class CompareView(QWidget):
             pane.seek_requested.connect(partial(self._solo_seek, i))
             pane.timeline.scrubbed.connect(partial(self._solo_seek, i))
             pane.speed_box.currentIndexChanged.connect(partial(self._solo_speed, i))
-        self.aligner = OverlayAligner(self.overlay)
-        view_a.input_handler = self.aligner
         self._last_b: tuple[int, object] | None = None
-        self._overlay_placed = False
 
         self.splitter = QSplitter()
         for pane in self.panes:
@@ -346,21 +302,42 @@ class CompareView(QWidget):
         bar.addWidget(self.layout_box)
         bar.addSeparator()
 
+        self.mode_box = QComboBox()
+        self.mode_box.addItems(MODES)
+        self.mode_box.setToolTip(
+            "Ghost skier: B's skier on A's video. See-through: B's whole frame over A"
+        )
+        self.mode_box.currentIndexChanged.connect(self._on_overlay_mode)
         self.opacity = QSlider(Qt.Orientation.Horizontal)
-        self.opacity.setRange(10, 90)
-        self.opacity.setValue(50)
-        self.opacity.setFixedWidth(120)
-        self.opacity.valueChanged.connect(lambda v: self.overlay.setOpacity(v / 100))
-        self.overlay.setOpacity(self.opacity.value() / 100)  # not only once it moves
-        self.opacity_label = QLabel(" B opacity ")
-        self.reset_align = QPushButton("Reset alignment")
-        self.reset_align.setToolTip("Overlay: Alt+drag moves B, Alt+wheel scales it")
-        self.reset_align.clicked.connect(self._place_overlay)
+        self.opacity.setRange(10, 100)
+        self.opacity.setFixedWidth(100)
+        self.opacity.setToolTip("How solid B is drawn")
+        self.opacity.valueChanged.connect(lambda v: self.run_overlay.set_opacity(v / 100))
+        self.opacity_label = QLabel(" B ")
+        self.pin_button = QToolButton()
+        self.pin_button.setText("Pin gates")
+        self.pin_button.setCheckable(True)
+        self.pin_button.setToolTip(
+            "Line the runs up by hand: click the same gate bases in A and B "
+            "(when the automatic lining up fails or is off)"
+        )
+        self.pin_button.toggled.connect(self._toggle_pinning)
+        pin_menu = QMenu(self.pin_button)
+        pin_menu.addAction("Clear pins", self.run_overlay.clear_pins)
+        pin_menu.addAction("Line up again", self.run_overlay.realign)
+        self.pin_button.setMenu(pin_menu)
+        self.pin_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.overlay_status = QLabel()
+        self.overlay_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.run_overlay.status_changed.connect(self._on_overlay_status)
         self.overlay_widgets = [
+            bar.addWidget(self.mode_box),
             bar.addWidget(self.opacity_label),
             bar.addWidget(self.opacity),
-            bar.addWidget(self.reset_align),
+            bar.addWidget(self.pin_button),
+            bar.addWidget(self.overlay_status),
         ]
+        self._on_overlay_mode()
         self.show_skeletons = QCheckBox("Skeletons")
         self.show_skeletons.setChecked(True)
         self.show_skeletons.toggled.connect(self._toggle_skeletons)
@@ -485,6 +462,8 @@ class CompareView(QWidget):
             ("B ten frames earlier", CTRL | Qt.Key.Key_Comma, lambda: self._nudge(-10)),
             ("B ten frames later", CTRL | Qt.Key.Key_Period, lambda: self._nudge(10)),
             ("Fit both to window", "Ctrl+0", self._fit),
+            ("Overlay: B's whole frame on / off (check the gates)", "X", self._toggle_whole),
+            ("Cancel pinning gates", "Esc", self._cancel_pinning),
             ("Follow skiers", "C", lambda: self.follow.setChecked(not self.follow.isChecked())),
             (None, None, None),
             ("Close side by side", "Ctrl+W", lambda: self.close_requested.emit()),
@@ -553,11 +532,11 @@ class CompareView(QWidget):
         self.ski_paths[i].set_path(path_on_snow, height)
         self.skeletons[i].set_pose(pose)
         self.follow_cams[i].set_pose(pose, fps)
+        self.poses[i] = pose
         if i == 1:
             self.overlay_ski_path.set_path(path_on_snow, height)
             self.overlay_skeleton.set_pose(pose)
             self._last_b = None
-        self._overlay_placed = False  # re-fit B over A for the new size
         if self.follow.isChecked():
             self.follow_cams[i].start(0)
         self._start_pair()
@@ -565,6 +544,11 @@ class CompareView(QWidget):
     def _start_pair(self) -> None:
         if None in self.playbacks:
             return
+        infos = [p.info for p in self.playbacks]
+        times = [[info.time_of(k) for k in range(info.frame_count)] for info in infos]
+        self.run_overlay.set_runs(
+            self.paths[0], times[0], self.paths[1], times[1], infos[0].average_fps, self.poses[1]
+        )
         self.pair = SyncedPair(*self.playbacks, parent=self)
         self.pair.set_speed(self.speed_box.currentData())
         self.pair.position_changed.connect(self._on_position)
@@ -579,6 +563,8 @@ class CompareView(QWidget):
         self._on_sync_choice()  # at the first shared gate, if any
 
     def _end_pair(self) -> None:
+        self._cancel_pinning()
+        self.run_overlay.clear_runs()
         if self.pair is not None:
             self.pair.close()
             self.pair.deleteLater()
@@ -716,6 +702,7 @@ class CompareView(QWidget):
         frames = pair.nudge
         fps_b = self.playbacks[1].info.average_fps or 25
         self.nudge_label.setText(f" {frames:+d} fr ({frames / fps_b:+.2f} s) ")
+        self.run_overlay.set_sync((pair.offset(0), pair.offset(1)))
         self._update_labels()
 
     def _apply_layout(self) -> None:
@@ -725,11 +712,12 @@ class CompareView(QWidget):
             Qt.Orientation.Vertical if mode == "Over-under" else Qt.Orientation.Horizontal
         )
         self.panes[1].setVisible(not overlay)
-        self.overlay.setVisible(overlay)
-        self.aligner.enabled = overlay
         for action in self.overlay_widgets:
-            action.setVisible(overlay)
-        if overlay and self._last_b is not None:
+            action.setVisible(overlay or self.pins is not None)
+        self.run_overlay.set_active(overlay)
+        if not overlay:
+            self.overlay.setVisible(False)
+        if self._last_b is not None:
             self._show_b(*self._last_b)
         self._fit_videos()
         self._update_labels()
@@ -770,13 +758,86 @@ class CompareView(QWidget):
         super().resizeEvent(event)
         self._fit_videos()
 
-    def _place_overlay(self) -> None:
-        """Scale B to cover A's frame, at the same position."""
-        if None in self.playbacks:
+    # --- overlay ---------------------------------------------------------------------------
+
+    def _overlay_shown(self) -> bool:
+        return LAYOUTS[self.layout_box.currentIndex()] == "Overlay"
+
+    def _on_overlay_mode(self) -> None:
+        mode = MODES[self.mode_box.currentIndex()]
+        self.run_overlay.set_mode(mode)
+        self.opacity.blockSignals(True)
+        self.opacity.setValue(round(self.run_overlay.opacity[mode] * 100))
+        self.opacity.blockSignals(False)
+
+    def _toggle_whole(self) -> None:
+        self.run_overlay.set_whole_frame(not self.run_overlay.whole_frame)
+        self.run_overlay.report()
+
+    def _on_overlay_status(self, text: str, kind: str) -> None:
+        if self.pins is not None:
+            return  # the pinning instructions stay
+        colour = {"warn": warning_colour().name(), "busy": muted().name()}.get(kind)
+        self.overlay_status.setStyleSheet(f"color: {colour};" if colour else "")
+        self.overlay_status.setText(f"  {text}")
+
+    def _toggle_pinning(self, on: bool) -> None:
+        if on:
+            self._start_pinning()
+        else:
+            self._finish_pinning()
+
+    def _start_pinning(self) -> None:
+        if self.pair is None or self.pins is not None:
+            self.pin_button.setChecked(False)
             return
-        info_a, info_b = (p.info for p in self.playbacks)
-        self.overlay.setScale(info_a.width / info_b.width if info_b.width else 1.0)
-        self.overlay.setPos(0, 0)
+        self.pair.pause()
+        for playback in self.playbacks:
+            playback.pause()
+        self._pinned_frames = tuple(p.shown_index for p in self.playbacks)
+        self._layout_before_pins = self.layout_box.currentIndex()
+        self.pins = PinSession([pane.view for pane in self.panes], self)
+        self.pins.changed.connect(self._show_pin_help)
+        self.layout_box.setCurrentIndex(LAYOUTS.index("Side by side"))  # A and B, to click
+        self.layout_box.setEnabled(False)
+        self._show_pin_help()
+
+    def _show_pin_help(self) -> None:
+        if self.pins is not None:
+            self.overlay_status.setStyleSheet("")
+            self.overlay_status.setText(f"  {self.pins.instructions()}")
+
+    def _finish_pinning(self, use: bool = True) -> None:
+        pins, self.pins = self.pins, None
+        if pins is None:
+            return
+        points_a, points_b = pins.result()
+        pins.close()
+        frames = tuple(p.shown_index for p in self.playbacks if p is not None)
+        self.layout_box.setEnabled(True)
+        self.layout_box.setCurrentIndex(self._layout_before_pins)
+        if self.pin_button.isChecked():
+            self.pin_button.blockSignals(True)
+            self.pin_button.setChecked(False)
+            self.pin_button.blockSignals(False)
+        if not use or len(points_a) < 2:
+            self.run_overlay.report()
+            return
+        if frames != self._pinned_frames:
+            QMessageBox.warning(
+                self,
+                "Pin gates",
+                "The videos moved while you were pinning, so the points may not match. "
+                "Pin the gates again on frames that stay put.",
+            )
+            self.run_overlay.report()
+            return
+        self.run_overlay.add_pin(*frames, points_a, points_b)
+        self.layout_box.setCurrentIndex(LAYOUTS.index("Overlay"))
+
+    def _cancel_pinning(self) -> None:
+        if self.pins is not None:
+            self._finish_pinning(use=False)
 
     def _toggle_follow(self, on: bool) -> None:
         for cam, playback in zip(self.follow_cams, self.playbacks, strict=True):
@@ -808,16 +869,14 @@ class CompareView(QWidget):
             self.skeletons[0].set_frame(index)
             self.follow_cams[0].follow(index)
             self.ski_paths[0].set_frame(index)
+            self.run_overlay.frame_a(index, image)
         else:
             self._last_b = (index, image)
             self._show_b(index, image)
 
     def _show_b(self, index: int, image) -> None:
-        if self.overlay.isVisible():
-            if not self._overlay_placed:
-                self._place_overlay()
-                self._overlay_placed = True
-            self.overlay.set_image(image)
+        if self._overlay_shown():
+            self.run_overlay.frame_b(index, image)
             self.overlay_skeleton.set_frame(index)
             self.overlay_ski_path.set_frame(index)
         else:
@@ -863,7 +922,7 @@ class CompareView(QWidget):
         else:
             sync_name = self.sync_box.currentText() or "sync point"
             self.position_label.setText(f"{pair.t:+.2f} s from {sync_name}")
-        overlay = self.overlay.isVisible()
+        overlay = self._overlay_shown()
         grey = muted().name()
         for i, pane in enumerate(self.panes):
             playback = self.playbacks[i]
@@ -920,6 +979,7 @@ class CompareView(QWidget):
     def shutdown(self) -> None:
         """Stop playing and close both videos (before the page goes away)."""
         self._end_pair()
+        self.run_overlay.shutdown()
         for i, playback in enumerate(self.playbacks):
             if playback is not None:
                 playback.close()

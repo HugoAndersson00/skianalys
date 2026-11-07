@@ -73,6 +73,8 @@ KEYS = [
         (", / .", "Show run B one frame earlier / later (Ctrl: 10 frames)"),
         ("Home", "Back to the sync point"),
         ("C", "Follow both skiers"),
+        ("X", "Overlay: B's whole frame on / off, to check that the gates line up"),
+        ("Esc", "Cancel pinning gates"),
         ("Ctrl+W", "Close side by side, back to the single video"),
     ]),
 ]  # fmt: skip
@@ -165,8 +167,28 @@ or the clips' first frames instead. <b>,</b> and <b>.</b> move B one frame (Ctrl
 fine-tune.</li>
 <li>Moved one video on its own after syncing? Press Sync again to keep the new frames together,
 or use the shared controls: that video stays put and the other one lines up with it.</li>
-<li><b>View</b>: side by side, over-under, or <b>overlay</b> (B half-transparent on top of A).
-In overlay, Alt+drag moves B and Alt+wheel scales it to line up two camera framings.</li>
+<li><b>View</b>: side by side, over-under, or <b>overlay</b>: run B on top of run A with
+the <b>gates lined up</b>, frame by frame, even though both cameras pan and zoom.</li>
+</ul>
+<p><b>Overlay</b> works best when both runs were filmed from the same spot. Choose it after
+syncing (at a gate both skiers pass): the app first measures how each camera moved, then
+matches B's slope against A's in every frame, with the skiers left out. This runs in the
+background (about a minute or two for a run) and is saved next to video A, so it is
+instant the next time. The status next to the buttons says how well the gates line up
+(<i>Gates locked ±0.8 px</i>), or where they are only estimated.</p>
+<ul>
+<li><b>Ghost skier</b> (the default) puts B's skier, cut out of B's video, on A's video.
+It needs B to be tracked (T). <b>See-through</b> lays B's whole picture over A; the slider
+sets how solid B is.</li>
+<li><b>X</b> shows B's whole frame solid and back: the gates should not move. Gate bases
+line up best; if the camera stood a little to the side in one run, pole tops and things
+close to the camera can be a few pixels off.</li>
+<li><b>Pin gates</b> lines the runs up by hand, when the automatic matching fails (heavy
+spray, fog, or a very different framing): click a gate base in A, then the same point in
+B, for two or more gates (four or more are best; right-click takes the last point back),
+then press Pin gates again. Pins can be added at several moments; the rest is still matched
+automatically. Esc cancels. The arrow next to the button clears the pins or lines up again.
+Moving the sync by more than a quarter second lines the runs up again.</li>
 <li><b>Skeletons</b> and <b>Follow skiers</b> work as in the main window.</li>
 </ul>
 
@@ -324,6 +346,8 @@ setup makes an AI report outdated. <b>More &gt; Copy report</b> copies the repor
 <li><i>&lt;video&gt;.skianalys.json</i>: run details, markers, vertical references
 and Garmin alignment.</li>
 <li><i>&lt;video&gt;.skianalys.pose.npz</i>: the tracking.</li>
+<li><i>&lt;video A&gt;.skianalys.overlay-&lt;video B&gt;.npz</i>: how run B lines up with
+run A for the overlay, with any pinned gates. Delete it to line them up from scratch.</li>
 <li><i>&lt;video&gt;.skianalys.feedback.json</i>: feedback setup, the per-turn
 measurements and the coaching reports. This file is separate from the timing and
 tracking data.</li>

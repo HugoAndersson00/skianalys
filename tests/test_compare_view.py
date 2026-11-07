@@ -2,14 +2,19 @@
 
 import shutil
 
+import numpy as np
 import pytest
-from PySide6.QtCore import QPointF, QSettings, Qt
+from PySide6.QtCore import QObject, QPointF, QSettings, Qt, QTimer, Signal
 from PySide6.QtTest import QTest
 
 from skianalys.core.clipdata import ClipData, save_clip_data
 from skianalys.core.markers import Marker
 from skianalys.core.timing import sync_points
+from skianalys.core.video.motion import translation
+from skianalys.core.video.registration import Alignment, synced_pairs
+from skianalys.ui import overlay as overlay_module
 from skianalys.ui.compare_view import CTRL, LAYOUTS, CompareView
+from skianalys.ui.overlay import MODES
 
 # Test clips: 90 frames at 30 fps (0..2.967 s), 160x96.
 
@@ -109,33 +114,124 @@ def test_playback_keeps_runs_in_step(qtbot, window):
     assert all(b - a == 15 for a, b in running)
 
 
-def test_overlay_layout_and_alignment(qtbot, window):
+class FakeAlignJob(QObject):
+    """Stands in for ui.align_job.AlignJob: 'lines the runs up' at once, with B shifted
+    (5, 3) px against A (test clips have no texture to match)."""
+
+    progress = Signal(str, int, int)
+    preview = Signal(object)
+    succeeded = Signal(object)
+    failed = Signal(str)
+    finished = Signal()
+    started = []
+
+    def __init__(self, request, parent=None):
+        super().__init__(parent)
+        self.request = request
+        FakeAlignJob.started.append(self)
+
+    def start(self):
+        r = self.request
+        pairs = synced_pairs(r.a.times, r.b.times, *r.offsets)
+        n = len(pairs)
+        eye = np.tile(np.eye(3), (len(r.a.times), 1, 1))
+        alignment = Alignment(
+            pairs,
+            np.repeat(translation(5, 3)[None], n, axis=0),
+            np.ones(n, bool),
+            np.full(n, 0.4),
+            np.full(n, 30),
+            eye,
+            eye,
+            list(r.ties),
+            30.0,
+            r.offsets,
+        )
+        QTimer.singleShot(0, lambda: self.succeeded.emit(alignment))
+
+    def cancel(self):
+        pass
+
+    def wait(self):
+        pass
+
+
+@pytest.fixture
+def fake_align(monkeypatch):
+    FakeAlignJob.started = []
+    monkeypatch.setattr(overlay_module, "AlignJob", FakeAlignJob)
+    return FakeAlignJob
+
+
+def test_overlay_lines_up_the_gates(qtbot, window, fake_align):
     wait_shown(qtbot, window, 30, 45)
     window.layout_box.setCurrentIndex(LAYOUTS.index("Overlay"))
-    assert not window.panes[1].isVisible() and window.overlay.isVisible()
-    assert not window.overlay.is_empty()
-    assert window.overlay.scale() == 1  # same resolution: no scaling needed
-    assert window.overlay.opacity() == pytest.approx(0.5)  # half-transparent from the start
-    window.opacity.setValue(30)
-    assert window.overlay.opacity() == pytest.approx(0.3)
+    assert not window.panes[1].isVisible()
+    assert len(fake_align.started) == 1  # lining up starts when the overlay shows
+    overlay = window.run_overlay
+    qtbot.waitUntil(lambda: overlay.state == "ready", timeout=3000)
+    item = window.overlay
+    assert item.isVisible()
+    # B drawn through the alignment: B's pixel (0, 0) lands on A's (5, 3).
+    assert item.mapToScene(QPointF(0, 0)) == QPointF(5, 3)
 
-    aligner = window.aligner
-    alt = Qt.KeyboardModifier.AltModifier
-    assert aligner.press(QPointF(10, 10), Qt.MouseButton.LeftButton, alt, None)
-    aligner.move(QPointF(30, 15), Qt.MouseButton.LeftButton, alt)
-    aligner.release(QPointF(30, 15), Qt.MouseButton.LeftButton, alt)
-    assert (window.overlay.pos().x(), window.overlay.pos().y()) == (20, 5)
-    assert aligner.wheel(QPointF(50, 50), 120, alt)
-    assert window.overlay.scale() == pytest.approx(1.02)
-    assert not aligner.press(
-        QPointF(1, 1), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, None
-    )
-    window.reset_align.click()
-    assert window.overlay.scale() == 1 and window.overlay.pos().x() == 0
+    # B isn't tracked: no ghost skier, and the page says why.
+    assert overlay.mode == "Ghost skier" and item.is_empty()
+    assert "Track B" in window.overlay_status.text()
+
+    window.mode_box.setCurrentIndex(MODES.index("See-through"))
+    assert not item.is_empty() and item.boundingRect().width() == 160
+    assert item.opacity() == pytest.approx(0.5)  # half-transparent from the start
+    window.opacity.setValue(30)
+    assert item.opacity() == pytest.approx(0.3)
+    assert "Gates locked ±0.4 px" in window.overlay_status.text()
+
+    QTest.keyClick(window, Qt.Key.Key_X)  # the check: B's whole frame, solid
+    assert overlay.whole_frame and item.opacity() == 1
+    QTest.keyClick(window, Qt.Key.Key_X)
+    assert not overlay.whole_frame and item.opacity() == pytest.approx(0.3)
+
+    # A sync moved more than a quarter second lines the runs up again (after a pause).
+    window._nudge(15)
+    qtbot.waitUntil(lambda: len(fake_align.started) == 2, timeout=3000)
+    assert fake_align.started[1].request.offsets[1] == pytest.approx(2.0, abs=1e-3)
 
     window.layout_box.setCurrentIndex(LAYOUTS.index("Over-under"))
-    assert window.panes[1].isVisible() and not window.overlay.isVisible()
+    assert window.panes[1].isVisible() and not item.isVisible()
     assert window.splitter.orientation() == Qt.Orientation.Vertical
+
+
+def test_pin_gates_by_hand(qtbot, window, fake_align, tmp_path):
+    wait_shown(qtbot, window, 30, 45)
+    window.layout_box.setCurrentIndex(LAYOUTS.index("Overlay"))
+    qtbot.waitUntil(lambda: window.run_overlay.state == "ready", timeout=3000)
+    window.pin_button.setChecked(True)
+    pins = window.pins
+    assert pins is not None
+    assert window.panes[1].isVisible()  # A and B next to each other, to click in
+    left, right = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton
+    none = Qt.KeyboardModifier.NoModifier
+    handler_a, handler_b = (pane.view.input_handler for pane in window.panes)
+    assert not handler_b.press(QPointF(1, 1), left, none, None)  # A first
+    for (xa, ya), (xb, yb) in [((10, 20), (15, 23)), ((100, 30), (105, 33)), ((50, 80), (9, 9))]:
+        assert handler_a.press(QPointF(xa, ya), left, none, None)
+        assert handler_b.press(QPointF(xb, yb), left, none, None)
+    handler_b.press(QPointF(0, 0), right, none, None)  # the last point back: B's (9, 9)
+    assert pins.pairs == 2 and "in B" in window.overlay_status.text()
+    handler_b.press(QPointF(55, 83), left, none, None)
+    window.pin_button.setChecked(False)  # use them
+
+    assert window.pins is None and window.layout_box.currentText() == "Overlay"
+    request = fake_align.started[-1].request
+    (tie,) = request.ties
+    assert tie.pinned and (tie.a, tie.b) == (30, 45)
+    assert np.allclose(tie.homography, translation(-5, -3))  # B's points are A's + (5, 3)
+    qtbot.waitUntil(lambda: window.run_overlay.state == "ready", timeout=3000)
+    assert window.run_overlay.pins[0].points_a[0] == (10, 20)
+
+    window.pin_button.setChecked(True)
+    QTest.keyClick(window, Qt.Key.Key_Escape)  # cancel: nothing changes
+    assert window.pins is None and len(window.run_overlay.pins) == 1
 
 
 def test_keyboard_in_compare_window(qtbot, window):

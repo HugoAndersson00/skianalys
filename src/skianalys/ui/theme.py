@@ -113,3 +113,8 @@ def muted(palette: QPalette | None = None) -> QColor:
     """For secondary text: dimmer than normal text, in either theme."""
     palette = palette or QApplication.palette()
     return palette.color(QPalette.ColorRole.PlaceholderText)
+
+
+def warning_colour(palette: QPalette | None = None) -> QColor:
+    """For text that needs attention (not an error): amber, readable in either theme."""
+    return QColor("#ffb300") if is_dark(palette) else QColor("#b26a00")

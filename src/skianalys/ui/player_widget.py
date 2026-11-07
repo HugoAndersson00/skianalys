@@ -4,22 +4,36 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
 
 MAX_ZOOM = 16.0
 WHEEL_STEP = 1.25  # zoom factor per mouse-wheel notch
 
 
-def to_qimage(image: np.ndarray) -> QImage:
+def to_qimage(image: np.ndarray, alpha: bool = False) -> QImage:
     """Wrap an RGB (3-channel) or BGRA (4-channel) array without copying.
 
     BGRA bytes are Qt's native RGB32 layout on little-endian machines, so Qt can draw
-    them directly. The QImage borrows the array's memory: keep the array alive.
+    them directly; with ``alpha``, the fourth byte is a (premultiplied) alpha channel.
+    The QImage borrows the array's memory: keep the array alive.
     """
     h, w, channels = image.shape
-    fmt = QImage.Format.Format_RGB32 if channels == 4 else QImage.Format.Format_RGB888
+    if channels == 4:
+        fmt = QImage.Format.Format_ARGB32_Premultiplied if alpha else QImage.Format.Format_RGB32
+    else:
+        fmt = QImage.Format.Format_RGB888
     return QImage(image.data, w, h, image.strides[0], fmt)
+
+
+def qtransform(h: np.ndarray) -> QTransform:
+    """A 3x3 homography (column vectors: p' = H p) as a QTransform, which uses row
+    vectors (p' = p M): so M is H transposed."""
+    h = np.asarray(h, float)
+    h = h / h[2, 2]
+    return QTransform(
+        h[0, 0], h[1, 0], h[2, 0], h[0, 1], h[1, 1], h[2, 1], h[0, 2], h[1, 2], h[2, 2]
+    )
 
 
 class FrameItem(QGraphicsItem):
@@ -29,12 +43,23 @@ class FrameItem(QGraphicsItem):
         super().__init__()
         self._array: np.ndarray | None = None  # owns the memory the QImage points into
         self._image = QImage()
+        self._offset = QPointF(0, 0)
 
-    def set_image(self, array: np.ndarray) -> None:
-        if array.shape[:2] != (self._image.height(), self._image.width()):
+    def set_image(self, array: np.ndarray, offset=(0, 0), alpha: bool = False) -> None:
+        """Show ``array`` with its top-left at ``offset`` (item coordinates); ``alpha``:
+        a premultiplied BGRA image to blend, e.g. a cut-out."""
+        offset = QPointF(*offset)
+        if array.shape[:2] != (self._image.height(), self._image.width()) or offset != self._offset:
             self.prepareGeometryChange()
         self._array = array
-        self._image = to_qimage(array)
+        self._offset = offset
+        self._image = to_qimage(array, alpha)
+        self.update()
+
+    def clear(self) -> None:
+        self.prepareGeometryChange()
+        self._array = None
+        self._image = QImage()
         self.update()
 
     @property
@@ -46,11 +71,11 @@ class FrameItem(QGraphicsItem):
         return self._image.isNull()
 
     def boundingRect(self) -> QRectF:
-        return QRectF(0, 0, self._image.width(), self._image.height())
+        return QRectF(self._offset.x(), self._offset.y(), self._image.width(), self._image.height())
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         if not self._image.isNull():
-            painter.drawImage(QPointF(0, 0), self._image)
+            painter.drawImage(self._offset, self._image)
 
 
 class PlayerView(QGraphicsView):

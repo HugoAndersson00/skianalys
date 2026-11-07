@@ -20,7 +20,6 @@ LEFT_COLOR = QColor("#29b6f6")  # left limbs blue, right limbs orange: swaps are
 RIGHT_COLOR = QColor("#ff7043")
 TORSO_COLOR = QColor("#ffffff")
 OUTLINE = QColor(0, 0, 0, 130)
-EVERYWHERE = QRectF(-1e6, -1e6, 2e6, 2e6)
 
 # Full-size lines and joints from this on-screen body height (pixels) upwards; a smaller
 # skier gets a proportionally finer skeleton, so it doesn't hide the body.
@@ -37,6 +36,25 @@ def skeleton_scale(points: list[QPointF]) -> float:
     return min(max((max(ys) - min(ys)) / FULL_SIZE_HEIGHT, MIN_SCALE), 1.0)
 
 
+BOUNDS_PAD = 80.0  # item px around the points: room for line widths and joint marks
+
+
+def _bounds(points: np.ndarray | None) -> QRectF:
+    """A rect around the finite ``points`` (N, 2), padded. A finite rect, not
+    EVERYWHERE: inside the overlay these items go through a perspective transform, and
+    a huge rect pushed through one wraps past infinity and gets culled."""
+    if points is None or not len(points):
+        return QRectF()
+    points = np.asarray(points, float).reshape(-1, 2)
+    points = points[np.isfinite(points).all(axis=1)]
+    if not len(points):
+        return QRectF()
+    (x0, y0), (x1, y1) = points.min(axis=0), points.max(axis=0)
+    return QRectF(
+        x0 - BOUNDS_PAD, y0 - BOUNDS_PAD, x1 - x0 + 2 * BOUNDS_PAD, y1 - y0 + 2 * BOUNDS_PAD
+    )
+
+
 class SkeletonItem(QGraphicsItem):
     """One frame's skeleton. Lines are drawn in screen pixels, finer for a skier who is
     small on screen (see skeleton_scale); unsure joints are drawn dashed and faint."""
@@ -48,9 +66,10 @@ class SkeletonItem(QGraphicsItem):
         self.setZValue(8)  # under the drawings (10)
 
     def boundingRect(self) -> QRectF:
-        return EVERYWHERE
+        return _bounds(self.keypoints)
 
     def set_pose(self, keypoints: np.ndarray | None, scores: np.ndarray | None) -> None:
+        self.prepareGeometryChange()
         self.keypoints, self.scores = keypoints, scores
         self.update()
 
@@ -185,9 +204,10 @@ class SkiPathItem(QGraphicsItem):
         self.setZValue(7)  # under the skeleton (8) and drawings (10)
 
     def boundingRect(self) -> QRectF:
-        return EVERYWHERE
+        return _bounds(self.points)
 
     def set_path(self, points, opacity, valid, body_height: float) -> None:
+        self.prepareGeometryChange()
         self.points, self.opacity_along, self.valid = points, opacity, valid
         self.body_height = body_height
         self.update()

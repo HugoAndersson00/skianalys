@@ -86,7 +86,16 @@ Status: all milestones M0-M7 done (2026-10-25), version 1.0.0. M7 replaced OpenC
 7. **M6 Ski metrics**: vertical calibration tool, turn segmentation, per-turn stats panel, metric comparison between two runs in the compare view.
 8. **M7 Export & packaging**: annotated MP4 export (drawings plus skeleton), snapshot PNGs, CSV, a PyInstaller .exe with the ONNX models bundled.
 
-Later or optional: PDF coach reports, athlete database/history trends, ski detection for ski-angle estimates (needs a custom-trained model), a camera-pan stabilization option, and ghost overlay with automatic alignment.
+Later or optional: PDF coach reports, athlete database/history trends, ski detection for ski-angle estimates (needs a custom-trained model), a camera-pan stabilization option, and exporting the overlay as video.
+
+**Overlay with locked gates (2026-11-07).** The side-by-side page's Overlay view lays run B over run A with the gates lined up, for two runs filmed from the same spot (panning and zooming).
+- **Model:** `core/video/registration.py`. B's frame b maps onto A's frame a by `inv(H_A[a]) @ W @ H_B[b]`, where H is each run's camera motion and W is the "course map". The motion only predicts; every synced frame pair is matched directly, B's slope against A's with the skiers masked out (patch phase correlation at 480 px, 32 px patch grid, always fitting at least shift + zoom).
+- **Smoothing:** measured frames are not averaged, because averaging through the camera motion brings back its frame-to-frame jitter and the gates shimmer. Weak matches that disagree with their neighbours are dropped. Strong matches (≥ 20 patches, ≤ 1.5 px misfit) are always kept, because camera motion fails in spray and glare where a direct match still works. Gaps are filled through the motion when it agrees from both sides, otherwise by interpolating on screen. Unmatched frames get a second try with a guess from both sides.
+- **Tie:** the first tie is a zoom search (0.70-1.37) at the sync point. **Pin gates** adds hand-clicked ties.
+- **Accuracy:** on synthetic runs (15 % zoom difference, independent drift) the median gate-base error is 0.08 px, the max 0.35 px, and the frame-to-frame jitter at most 0.35 px. On Björnrike GS (Hugo A (5) vs Hugo R, same spot, different light) 99 % of frames matched with about 1 px patch misfit. Gate bases line up to about a pixel; pole tops show a few px of parallax because the camera stood slightly differently.
+- **Speed:** about 0.1 s per frame pair on the laptop, plus camera motion for untracked clips. It runs in `ui/align_job.py` and is saved as `<A>.skianalys.overlay-<B>.npz`.
+- **Ghost skier:** `core/video/ghost.py` cuts B's skier out by the difference from A's lined-up background, inside B's tracked box and corrected for lighting. The skeleton is always included, and where A's skier is, only the skeleton counts.
+- **UI:** `ui/overlay.py` (RunOverlay, PinSession); X shows B's whole frame to check the gates.
 
 ## Pose spike results (2026-10-25, `spikes/pose_spike.py`, output in `media/pose_test/`)
 Tested on the coach's laptop (i5-1235U, Intel UHD, 8 GB) with four clips: close indoor SL with motion blur, a distant GS skier (~95 px tall), dense SL gates with people in frame, and Hirscher GS at 720p.
