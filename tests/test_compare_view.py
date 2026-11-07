@@ -9,6 +9,7 @@ from PySide6.QtTest import QTest
 
 from skianalys.core.clipdata import ClipData, save_clip_data
 from skianalys.core.markers import Marker
+from skianalys.core.pose.processing import Pose
 from skianalys.core.timing import sync_points
 from skianalys.core.video.motion import translation
 from skianalys.core.video.registration import Alignment, synced_pairs
@@ -463,3 +464,39 @@ def test_videos_fill_their_area(qtbot, window):
     settle()
     assert window.panes[1].geometry().bottom() < window.splitter.height()
     assert window.shared_bar.geometry().bottom() <= window.height()
+
+
+def fake_pose(frames=90):
+    keypoints = np.tile(np.array([[80.0, 20.0 + j * 4] for j in range(17)]), (frames, 1, 1))
+    flags = np.zeros(frames, bool)
+    return Pose(keypoints, np.ones((frames, 17)), flags, flags.copy())
+
+
+def test_skeletons_on_and_off_in_every_view(qtbot, window, fake_align):
+    wait_shown(qtbot, window, 30, 45)
+    for overlay in (*window.skeletons, window.overlay_skeleton):
+        overlay.set_pose(fake_pose())
+    items = [o.item for o in (*window.skeletons, window.overlay_skeleton)]
+    assert items[0].isVisible() and items[1].isVisible()  # side by side: both
+
+    QTest.keyClick(window, Qt.Key.Key_B)
+    assert not window.show_skeletons.isChecked()
+    assert not any(item.isVisible() for item in items)
+    window._both("step", 1)
+    wait_shown(qtbot, window, 31, 46)
+    assert not any(item.isVisible() for item in items)  # stay off on new frames
+
+    window.layout_box.setCurrentIndex(LAYOUTS.index("Overlay"))
+    qtbot.waitUntil(lambda: window.run_overlay.state == "ready", timeout=3000)
+    window.mode_box.setCurrentIndex(MODES.index("See-through"))
+    assert window.overlay.isVisible() and not items[2].isVisible()
+    window.show_skeletons.setChecked(True)
+    assert items[0].isVisible() and items[2].isVisible()  # A's, and B's in the overlay
+    window.show_skeletons.setChecked(False)
+    assert not items[0].isVisible() and not items[2].isVisible()
+
+    # The checkbox stays on the toolbar on a narrow window, with the overlay's controls.
+    window.resize(1000, 700)
+    qtbot.waitUntil(lambda: window.toolbar.width() <= 1000, timeout=3000)
+    assert window.show_skeletons.isVisible()
+    assert window.overlay_status.isVisible() and window.overlay_status.text()

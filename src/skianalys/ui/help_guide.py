@@ -72,6 +72,7 @@ KEYS = [
         ("S", "Sync the videos at the frames they show"),
         (", / .", "Show run B one frame earlier / later (Ctrl: 10 frames)"),
         ("Home", "Back to the sync point"),
+        ("B", "Skeletons on / off (both videos, and B's in the overlay)"),
         ("C", "Follow both skiers"),
         ("X", "Overlay: B's whole frame on / off, to check that the gates line up"),
         ("Esc", "Cancel pinning gates"),
@@ -189,7 +190,8 @@ B, for two or more gates (four or more are best; right-click takes the last poin
 then press Pin gates again. Pins can be added at several moments; the rest is still matched
 automatically. Esc cancels. The arrow next to the button clears the pins or lines up again.
 Moving the sync by more than a quarter second lines the runs up again.</li>
-<li><b>Skeletons</b> and <b>Follow skiers</b> work as in the main window.</li>
+<li><b>Skeletons</b> (B) shows or hides both skiers' skeletons, in every view including the
+overlay. <b>Follow skiers</b> works as in the main window.</li>
 </ul>
 
 <h2 id="tracking">Body tracking</h2>

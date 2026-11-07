@@ -302,6 +302,25 @@ class CompareView(QWidget):
         bar.addWidget(self.layout_box)
         bar.addSeparator()
 
+        # The display toggles first, before the overlay's controls: on a narrow window
+        # the toolbar's end goes into its overflow menu, and these are used most.
+        self.show_skeletons = QCheckBox("Skeletons")
+        self.show_skeletons.setToolTip("Show the tracked skiers' skeletons (B)")
+        self.show_skeletons.setChecked(True)
+        self.show_skeletons.toggled.connect(self._toggle_skeletons)
+        self.follow = QCheckBox("Follow skiers")
+        self.follow.setToolTip("Zoom in and keep each tracked skier centred (C)")
+        self.follow.toggled.connect(self._toggle_follow)
+        bar.addWidget(self.show_skeletons)
+        bar.addWidget(self.follow)
+        self.show_ski_paths = QCheckBox("Ski paths")
+        self.show_ski_paths.setToolTip(
+            "The line each run's skis draw on the snow (runs tracked with camera motion)"
+        )
+        self.show_ski_paths.toggled.connect(self._toggle_ski_paths)
+        bar.addWidget(self.show_ski_paths)
+        bar.addSeparator()
+
         self.mode_box = QComboBox()
         self.mode_box.addItems(MODES)
         self.mode_box.setToolTip(
@@ -327,32 +346,20 @@ class CompareView(QWidget):
         pin_menu.addAction("Line up again", self.run_overlay.realign)
         self.pin_button.setMenu(pin_menu)
         self.pin_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        self.overlay_status = QLabel()
-        self.overlay_status.setTextFormat(Qt.TextFormat.PlainText)
-        self.run_overlay.status_changed.connect(self._on_overlay_status)
         self.overlay_widgets = [
             bar.addWidget(self.mode_box),
             bar.addWidget(self.opacity_label),
             bar.addWidget(self.opacity),
             bar.addWidget(self.pin_button),
-            bar.addWidget(self.overlay_status),
         ]
+        # The overlay's status (it can be long) goes in A's header row, not the toolbar.
+        self.overlay_status = QLabel()
+        self.overlay_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.overlay_status.setMaximumWidth(560)
+        self.overlay_status.setVisible(False)
+        self.panes[0].top.insertWidget(1, self.overlay_status)
+        self.run_overlay.status_changed.connect(self._on_overlay_status)
         self._on_overlay_mode()
-        self.show_skeletons = QCheckBox("Skeletons")
-        self.show_skeletons.setChecked(True)
-        self.show_skeletons.toggled.connect(self._toggle_skeletons)
-        self.follow = QCheckBox("Follow skiers")
-        self.follow.setToolTip("Zoom in and keep each tracked skier centred (C)")
-        self.follow.toggled.connect(self._toggle_follow)
-        bar.addSeparator()
-        bar.addWidget(self.show_skeletons)
-        bar.addWidget(self.follow)
-        self.show_ski_paths = QCheckBox("Ski paths")
-        self.show_ski_paths.setToolTip(
-            "The line each run's skis draw on the snow (runs tracked with camera motion)"
-        )
-        self.show_ski_paths.toggled.connect(self._toggle_ski_paths)
-        bar.addWidget(self.show_ski_paths)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(spacer)
@@ -464,6 +471,7 @@ class CompareView(QWidget):
             ("Fit both to window", "Ctrl+0", self._fit),
             ("Overlay: B's whole frame on / off (check the gates)", "X", self._toggle_whole),
             ("Cancel pinning gates", "Esc", self._cancel_pinning),
+            ("Skeletons on / off", "B", self.show_skeletons.toggle),
             ("Follow skiers", "C", lambda: self.follow.setChecked(not self.follow.isChecked())),
             (None, None, None),
             ("Close side by side", "Ctrl+W", lambda: self.close_requested.emit()),
@@ -714,6 +722,7 @@ class CompareView(QWidget):
         self.panes[1].setVisible(not overlay)
         for action in self.overlay_widgets:
             action.setVisible(overlay or self.pins is not None)
+        self.overlay_status.setVisible(overlay or self.pins is not None)
         self.run_overlay.set_active(overlay)
         if not overlay:
             self.overlay.setVisible(False)
@@ -780,6 +789,7 @@ class CompareView(QWidget):
         colour = {"warn": warning_colour().name(), "busy": muted().name()}.get(kind)
         self.overlay_status.setStyleSheet(f"color: {colour};" if colour else "")
         self.overlay_status.setText(f"  {text}")
+        self.overlay_status.setToolTip(text)  # in full, should the label cut it off
 
     def _toggle_pinning(self, on: bool) -> None:
         if on:
@@ -806,6 +816,7 @@ class CompareView(QWidget):
         if self.pins is not None:
             self.overlay_status.setStyleSheet("")
             self.overlay_status.setText(f"  {self.pins.instructions()}")
+            self.overlay_status.setToolTip(self.pins.instructions())
 
     def _finish_pinning(self, use: bool = True) -> None:
         pins, self.pins = self.pins, None
