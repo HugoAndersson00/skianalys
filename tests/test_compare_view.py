@@ -500,3 +500,52 @@ def test_skeletons_on_and_off_in_every_view(qtbot, window, fake_align):
     qtbot.waitUntil(lambda: window.toolbar.width() <= 1000, timeout=3000)
     assert window.show_skeletons.isVisible()
     assert window.overlay_status.isVisible() and window.overlay_status.text()
+
+
+def test_fullscreen_overlay(qtbot, window, fake_align):
+    wait_shown(qtbot, window, 30, 45)
+    window.layout_box.setCurrentIndex(LAYOUTS.index("Overlay"))
+    qtbot.waitUntil(lambda: window.run_overlay.state == "ready", timeout=3000)
+    window.resize(1200, 800)
+    qtbot.waitUntil(lambda: window.height() == 800, timeout=3000)
+    height = window.panes[0].stack.height()
+    seen = []
+    window.fullscreen_changed.connect(seen.append)
+
+    QTest.keyClick(window, Qt.Key.Key_F11)
+    assert window.fullscreen and seen == [True]
+    assert window.toolbar.isHidden()
+    assert not window.panes[0].header.isVisible() and not window.panes[0].timeline.isVisible()
+    assert not window.overlay_status.isVisible()
+    assert window.shared_bar.isVisible() and window.timeline.isVisible()  # still playable
+    assert window.overlay.isVisible()  # still the overlay
+    qtbot.waitUntil(lambda: window.panes[0].stack.height() > height, timeout=3000)
+    QTest.keyClick(window, Qt.Key.Key_Right)  # keys keep working
+    wait_shown(qtbot, window, 31, 46)
+
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert not window.fullscreen and seen == [True, False]
+    assert not window.toolbar.isHidden() and window.panes[0].header.isVisible()
+    assert window.overlay_status.isVisible() and window.layout_box.currentText() == "Overlay"
+    qtbot.waitUntil(lambda: window.panes[0].stack.height() == height, timeout=3000)
+    window.fullscreen_button.click()
+    assert window.fullscreen
+    window.fullscreen_button.click()
+    assert not window.fullscreen
+
+
+def test_fullscreen_side_by_side_in_the_main_window(qtbot, clips, tmp_path):
+    from skianalys.ui.main_window import MainWindow
+
+    main = MainWindow(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(main)
+    with qtbot.waitExposed(main):
+        main.show()
+    view = main.open_compare(*clips)
+    view.set_fullscreen(True)
+    assert main.isFullScreen() and not main.menuBar().isVisible()
+    view.set_fullscreen(False)
+    assert not main.isFullScreen() and main.menuBar().isVisible()
+    view.set_fullscreen(True)
+    main.close_compare()  # back to the start page: not left in fullscreen
+    assert not main.isFullScreen() and main.menuBar().isVisible()

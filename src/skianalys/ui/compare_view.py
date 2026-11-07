@@ -38,6 +38,7 @@ from skianalys.core.pose.ski_path import ski_path
 from skianalys.core.pose.track import load_track
 from skianalys.core.timing import sync_points
 from skianalys.core.video.motion import MIN_QUALITY
+from skianalys.ui.banner import Banner
 from skianalys.ui.follow_cam import FollowCam
 from skianalys.ui.icons import icon_button, set_icon
 from skianalys.ui.overlay import MODES, PinSession, RunOverlay
@@ -170,9 +171,20 @@ class ClipPane(QWidget):
         self._apply_colours()
         self.set_loaded(False)
 
+    def set_chrome(self, shown: bool) -> None:
+        """Show or put away the title row and the controls (fullscreen: the video only)."""
+        self.chrome_shown = shown
+        for row in (self.top, self.controls):
+            for k in range(row.count()):
+                widget = row.itemAt(k).widget()
+                if widget is not None:
+                    widget.setVisible(shown)
+
     def chrome_height(self) -> int:
         """The pane's height besides the video."""
         margins = self.layout().contentsMargins()
+        if not getattr(self, "chrome_shown", True):
+            return margins.top() + margins.bottom()
         return (
             self.top.sizeHint().height()
             + self.controls.sizeHint().height()
@@ -228,6 +240,7 @@ class CompareView(QWidget):
     Its keys are in ``menu``, for the window to show while this page is up."""
 
     close_requested = Signal()
+    fullscreen_changed = Signal(bool)  # for the window: full screen, menu bar hidden
 
     def __init__(
         self,
@@ -252,8 +265,10 @@ class CompareView(QWidget):
         self.overlay.setVisible(False)
         view_a.scene().addItem(self.overlay)
         self.run_overlay = RunOverlay(self.overlay, self)
+        self.banner = Banner(self.panes[0].stack)
         self.poses = [None, None]
         self.pins: PinSession | None = None
+        self.fullscreen = False
         self.skeletons = tuple(PoseOverlay(pane.view.scene()) for pane in self.panes)
         self.overlay_skeleton = PoseOverlay(view_a.scene(), parent=self.overlay)
         self.follow_cams = tuple(FollowCam(pane.view) for pane in self.panes)
@@ -435,6 +450,10 @@ class CompareView(QWidget):
         controls.addWidget(self.position_label)
         controls.addStretch()
         controls.addWidget(self.speed_box)
+        self.fullscreen_button = icon_button(
+            "fullscreen", "Fullscreen", "Fullscreen (F11)", self.toggle_fullscreen
+        )
+        controls.addWidget(self.fullscreen_button)
         self.shared_bar = QFrame()
         self.shared_bar.setFrameShape(QFrame.Shape.StyledPanel)
         transport = QVBoxLayout(self.shared_bar)
@@ -470,7 +489,8 @@ class CompareView(QWidget):
             ("B ten frames later", CTRL | Qt.Key.Key_Period, lambda: self._nudge(10)),
             ("Fit both to window", "Ctrl+0", self._fit),
             ("Overlay: B's whole frame on / off (check the gates)", "X", self._toggle_whole),
-            ("Cancel pinning gates", "Esc", self._cancel_pinning),
+            ("Fullscreen", "F11", self.toggle_fullscreen),
+            ("Cancel pinning gates / leave fullscreen", "Esc", self._escape),
             ("Skeletons on / off", "B", self.show_skeletons.toggle),
             ("Follow skiers", "C", lambda: self.follow.setChecked(not self.follow.isChecked())),
             (None, None, None),
@@ -722,7 +742,7 @@ class CompareView(QWidget):
         self.panes[1].setVisible(not overlay)
         for action in self.overlay_widgets:
             action.setVisible(overlay or self.pins is not None)
-        self.overlay_status.setVisible(overlay or self.pins is not None)
+        self.overlay_status.setVisible((overlay or self.pins is not None) and not self.fullscreen)
         self.run_overlay.set_active(overlay)
         if not overlay:
             self.overlay.setVisible(False)
@@ -751,7 +771,7 @@ class CompareView(QWidget):
         layout = self.layout()
         margins = layout.contentsMargins()
         outside = (
-            self.toolbar.sizeHint().height()
+            (0 if self.toolbar.isHidden() else self.toolbar.sizeHint().height())
             + self.shared_bar.sizeHint().height()
             + 3 * layout.spacing()
             + margins.top()
@@ -766,6 +786,41 @@ class CompareView(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_videos()
+
+    # --- fullscreen ------------------------------------------------------------------------
+
+    def toggle_fullscreen(self) -> None:
+        self.set_fullscreen(not self.fullscreen)
+
+    def set_fullscreen(self, on: bool) -> None:
+        """Only the videos and the shared timeline and controls, on the whole screen (the
+        window does its part on ``fullscreen_changed``). Works in every view."""
+        if on == self.fullscreen:
+            return
+        self.fullscreen = on
+        self.toolbar.setVisible(not on)
+        for pane in self.panes:
+            pane.set_chrome(not on)
+        if not on:
+            self._apply_layout()  # e.g. the overlay's status, which depends on the view
+        name = "fullscreen_exit" if on else "fullscreen"
+        set_icon(self.fullscreen_button, name)
+        self.fullscreen_button.setText("Leave fullscreen" if on else "Fullscreen")
+        self.fullscreen_button.setToolTip(
+            "Leave fullscreen (F11 or Esc)" if on else "Fullscreen (F11)"
+        )
+        self.fullscreen_changed.emit(on)
+        self._fit_videos()
+        if on:
+            self.banner.show_message("<b>Fullscreen</b> · F11 or Esc leaves it", 2500, bottom=True)
+        else:
+            self.banner.clear()
+
+    def _escape(self) -> None:
+        if self.pins is not None:
+            self._cancel_pinning()
+        else:
+            self.set_fullscreen(False)
 
     # --- overlay ---------------------------------------------------------------------------
 
@@ -989,6 +1044,7 @@ class CompareView(QWidget):
 
     def shutdown(self) -> None:
         """Stop playing and close both videos (before the page goes away)."""
+        self.set_fullscreen(False)
         self._end_pair()
         self.run_overlay.shutdown()
         for i, playback in enumerate(self.playbacks):

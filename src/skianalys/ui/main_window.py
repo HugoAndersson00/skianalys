@@ -707,6 +707,14 @@ class MainWindow(QMainWindow):
             "Leave fullscreen (F11 or Esc)" if on else "Fullscreen (F11)"
         )
 
+    def _compare_fullscreen(self, on: bool) -> None:
+        """Side by side in fullscreen: the whole screen, no menu bar. Its keys are the
+        page's own actions, so they keep working."""
+        self.menuBar().setVisible(not on)
+        state = self.windowState()
+        full = Qt.WindowState.WindowFullScreen
+        self.setWindowState(state | full if on else state & ~full)
+
     def _update_title(self) -> None:
         page = self.stack.currentWidget()
         if page is self.compare_view:
@@ -995,6 +1003,7 @@ class MainWindow(QMainWindow):
         if view is None:
             view = self.compare_view = CompareView()
             view.close_requested.connect(self.close_compare)
+            view.fullscreen_changed.connect(self._compare_fullscreen)
             view.windowTitleChanged.connect(self._update_title)
             self.stack.addWidget(view)
             self.menuBar().insertMenu(self.help_menu.menuAction(), view.menu)
@@ -1010,6 +1019,7 @@ class MainWindow(QMainWindow):
         view = self.compare_view
         if view is None:
             return
+        view.set_fullscreen(False)  # the window comes back first
         self.compare_view = None
         self.menuBar().removeAction(view.menu.menuAction())
         self._show_page(self.player_page if self.playback else self.welcome)

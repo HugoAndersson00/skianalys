@@ -75,7 +75,8 @@ KEYS = [
         ("B", "Skeletons on / off (both videos, and B's in the overlay)"),
         ("C", "Follow both skiers"),
         ("X", "Overlay: B's whole frame on / off, to check that the gates line up"),
-        ("Esc", "Cancel pinning gates"),
+        ("F11", "Fullscreen: only the videos and the shared controls (any view, overlay too)"),
+        ("Esc", "Cancel pinning gates, or leave fullscreen"),
         ("Ctrl+W", "Close side by side, back to the single video"),
     ]),
 ]  # fmt: skip
@@ -190,6 +191,9 @@ B, for two or more gates (four or more are best; right-click takes the last poin
 then press Pin gates again. Pins can be added at several moments; the rest is still matched
 automatically. Esc cancels. The arrow next to the button clears the pins or lines up again.
 Moving the sync by more than a quarter second lines the runs up again.</li>
+<li><b>Fullscreen</b> (F11, or the button at the right of the shared controls) shows
+only the videos with the shared timeline and controls, in any view, the overlay too.
+F11 or Esc leaves it.</li>
 <li><b>Skeletons</b> (B) shows or hides both skiers' skeletons, in every view including the
 overlay. <b>Follow skiers</b> works as in the main window.</li>
 </ul>
