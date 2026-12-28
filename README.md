@@ -246,7 +246,7 @@ checks each finding on the frames, adds what the skeleton cannot see, maps scree
 the athlete's own left and right and writes the coaching. Any number it quotes must match a
 measurement. Use your own API key under **More > AI settings**, where you also pick the model
 (`gpt-6-luna`, `gpt-6.1-sol` or `gpt-6-astra`, or type another); keys stay in memory unless
-you choose Windows Credential Manager. Audio, athlete metadata, filenames and Garmin data
+you choose Windows Credential Manager. Audio, athlete metadata and filenames
 are excluded; images can still identify a person or location. Requests use `store=false`.
 
 Reports are saved beside the video in `<video>.skianalys.feedback.json`; changed tracking,
@@ -258,55 +258,3 @@ and limits.
 Markers, run details and vertical references are saved automatically next to the video as
 `<video name>.skianalys.json`; tracking results and camera motion as `<video name>.skianalys.pose.npz`. The video file itself is never changed. Keep the JSON
 files with the videos when moving or backing them up.
-
-## Garmin watch recordings
-
-Open a video, then choose **File > Import Garmin session...** and select the original
-FIT copied from the Alpine Training watch app. No separate converter is needed.
-The first import asks who wears the watch; use the skier name shown in the Timing
-panel. The default is remembered. **Skier...** in the Garmin panel changes the
-default or the owner of an individual session.
-
-When the original video's recording timestamp overlaps exactly one run belonging
-to that skier, the app links it automatically and labels the alignment **Estimated
-from camera time**. Clips can start halfway down the course. Multiple possible
-runs, missing metadata, or a different skier require choosing the session/run.
-
-The **Garmin** panel (also available in View) shows speed, heart rate, elevation,
-recorded timestamps and GPS quality. Its tabs contain video-synchronized graphs
-and an offline GPS track. Inspection is separate from numbered complete/incomplete
-runs. Missing readings and sample gaps stay blank.
-
-### Fine-tune synchronization
-
-- **Offset** and the slider shift telemetry earlier/later. The slider adjusts
-  up to ten seconds in 10 ms steps; the frame buttons use the current video's
-  actual frame intervals. Ctrl+Z/Ctrl+Y undo/redo adjustments.
-- For a clip filmed partway down, pause at a recognizable point, enter its
-  **Run time**, then click **Match this frame**. Shift-click a graph or GPS point
-  to choose a recorded sync point without moving the video. A normal graph/track
-  click seeks the video if that point is visible in this clip.
-- **Reset to automatic** uses the recording timestamp again when it is available.
-- Under **Camera settings**, name different cameras and choose the timezone for
-  timestamps without a UTC offset. Repeated daylight-saving times need an explicit
-  first/second occurrence choice.
-- After correcting a clip, **Use for camera** reuses that clock correction for
-  other clips from that camera in this training session. Saved manual alignments
-  remain unchanged. This needs an original recording timestamp.
-- **Unlink** removes the Garmin association without changing timing markers or
-  other video analysis.
-
-Alignment is saved automatically in the video's existing sidecar. Originals and
-normalized recordings live in the video folder's **.skianalys/garmin/** directory.
-Keep that hidden directory with the videos when moving/backing up the project.
-The app copies the FIT and never moves or alters the source file.
-
-Matching uses embedded recording timestamps, not copied-file modification dates.
-It is an initial estimate, and camera clocks can be wrong. Edited/shared videos
-without capture metadata can still be aligned manually. Telemetry retains the
-watch's native cadence (typically one sample per second); it is not per-frame
-motion tracking.
-
-This version uses USB/file transfer, not Bluetooth. Garmin measurements appear
-beside the video; existing exported videos, snapshots and comparison views are
-unchanged.

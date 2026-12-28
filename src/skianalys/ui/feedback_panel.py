@@ -87,7 +87,7 @@ class AISettings(QDialog):
         layout.addWidget(self.remember)
         note = QLabel(
             "Key frames of the skier, the measurements and course context are sent only "
-            "when you click Get AI coaching. Audio, athlete names, filenames and Garmin data "
+            "when you click Get AI coaching. Audio, athlete names and filenames "
             "are excluded. OpenAI may retain abuse-monitoring data even with response "
             "storage disabled."
         )

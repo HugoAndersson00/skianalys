@@ -49,7 +49,6 @@ from skianalys.ui.document import ClipDocument
 from skianalys.ui.export_video import ExportDialog, run_with_progress
 from skianalys.ui.feedback_panel import FeedbackPanel
 from skianalys.ui.follow_cam import FollowCam
-from skianalys.ui.garmin_panel import GarminPanel
 from skianalys.ui.icons import icon_button, refresh_icons, set_icon
 from skianalys.ui.playback import SPEEDS, Playback
 from skianalys.ui.player_widget import PlayerView
@@ -178,16 +177,6 @@ class MainWindow(QMainWindow):
         self.timing_dock.setObjectName("timing")
         self.timing_dock.setWidget(self.timing_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.timing_dock)
-        self.garmin_panel = GarminPanel(self.settings)
-        self.garmin_panel.seek_requested.connect(self._seek_paused)
-        self.garmin_panel.message.connect(lambda msg: self.statusBar().showMessage(msg, 6000))
-        self.garmin_dock = QDockWidget("Garmin", self)
-        self.garmin_dock.setObjectName("garmin")
-        self.garmin_dock.setWidget(self.garmin_panel)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.garmin_dock)
-        self.tabifyDockWidget(self.timing_dock, self.garmin_dock)
-        self.garmin_dock.hide()
-        self.garmin_panel.activate_requested.connect(self._show_garmin)
 
         self.feedback_panel = FeedbackPanel(self.settings)
         self.feedback_panel.seek_requested.connect(self._seek_paused)
@@ -263,10 +252,6 @@ class MainWindow(QMainWindow):
         self._show_page(self.welcome)
         self._update_controls()
 
-    def _show_garmin(self) -> None:
-        self.garmin_dock.show()
-        self.garmin_dock.raise_()
-
     def _with_playback(self, method: Callable[..., None], *args) -> Callable[[], None]:
         """Slot that calls ``method(playback, *args)`` if a clip is open."""
 
@@ -287,9 +272,6 @@ class MainWindow(QMainWindow):
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         self.close_action = self._add_action(
             file_menu, "C&lose video", QKeySequence("Ctrl+W"), self.close_video
-        )
-        self.import_garmin_action = self._add_action(
-            file_menu, "Import Garmin session…", QKeySequence(), self.garmin_panel.import_dialog
         )
         file_menu.addSeparator()
         self.export_action = self._add_action(
@@ -349,7 +331,6 @@ class MainWindow(QMainWindow):
         timing_menu = self.menuBar().addMenu("&Timing")
         self.clip_actions = [
             self.close_action,
-            self.import_garmin_action,
             self.export_action,
             self.save_snapshot_action,
             self.copy_snapshot_action,
@@ -436,7 +417,6 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.timing_dock.toggleViewAction())
         view_menu.addAction(self.angle_dock.toggleViewAction())
         view_menu.addAction(self.turns_dock.toggleViewAction())
-        view_menu.addAction(self.garmin_dock.toggleViewAction())
         view_menu.addAction(self.feedback_dock.toggleViewAction())
         view_menu.addAction(self.drawing_toolbar.toggleViewAction())
         self.reset_layout_action = view_menu.addAction("Reset panel layout", self.reset_layout)
@@ -671,7 +651,7 @@ class MainWindow(QMainWindow):
 
     def _hide_panels(self) -> None:
         for widget in (self.timing_dock, self.turns_dock, self.angle_dock,
-                       self.garmin_dock, self.feedback_dock, self.drawing_toolbar):
+                       self.feedback_dock, self.drawing_toolbar):
             widget.hide()
 
     def _set_fullscreen(self, on: bool) -> None:
@@ -748,11 +728,8 @@ class MainWindow(QMainWindow):
         document.markers_changed.connect(self._on_markers_changed)
         self.drawing_toolbar.set_layer(layer)
         self.timing_panel.set_document(document)
-        self.garmin_panel.set_document(document)
         self.feedback_panel.set_document(document)
         document.run_changed.connect(self.feedback_panel.invalidate)
-        if document.data.garmin is not None or self.garmin_panel.sessions:
-            self._show_garmin()
         self.timeline.set_markers(document.data.markers)
         self._load_pose(path)
         if document.load_error:
@@ -760,7 +737,6 @@ class MainWindow(QMainWindow):
 
     def _close_document(self) -> None:
         self.feedback_panel.set_document(None)
-        self.garmin_panel.set_document(None)
         if self.layer:
             self.layer.close()
             self.layer.deleteLater()
@@ -820,7 +796,6 @@ class MainWindow(QMainWindow):
         if self.layer:
             self.layer.set_frame(index)
         self.timing_panel.show_frame(index)
-        self.garmin_panel.show_frame(index)
         self.pose_overlay.set_frame(index)
         self.ski_overlay.set_frame(index)
         self.angle_panel.set_frame(index)
@@ -1495,9 +1470,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         if not self.feedback_panel.shutdown():
-            event.ignore()
-            return
-        if not self.garmin_panel.shutdown():
             event.ignore()
             return
         if self.pose_job:

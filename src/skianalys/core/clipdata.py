@@ -9,16 +9,14 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from skianalys.core.annotations import Drawing
-from skianalys.core.garmin.models import GarminBinding
 from skianalys.core.markers import Marker
 from skianalys.core.runinfo import RunInfo, guess_run_info
 
-FORMAT_VERSION = 3  # 1: drawings; 2: run/markers; 3: optional Garmin binding
+FORMAT_VERSION = 3
 SIDECAR_SUFFIX = ".skianalys.json"
 # Drawings are temporary (telestrator) except vertical references, which calibrate the
 # metrics. Only those are stored; other drawings in older files are ignored.
@@ -31,8 +29,6 @@ class ClipData:
     drawings: list[Drawing] = field(default_factory=list)
     markers: list[Marker] = field(default_factory=list)
 
-    garmin: GarminBinding | None = None
-
     def drawing(self, drawing_id: str) -> Drawing | None:
         return next((d for d in self.drawings if d.id == drawing_id), None)
 
@@ -41,12 +37,11 @@ class ClipData:
 
     def is_empty(self) -> bool:
         saved = [d for d in self.drawings if d.kind in SAVED_DRAWING_KINDS]
-        return not saved and not self.markers and self.garmin is None
+        return not saved and not self.markers
 
     def to_json(self) -> str:
         data = {
             "version": FORMAT_VERSION,
-            "garmin": self.garmin.to_dict() if self.garmin else None,
             "run": self.run.to_dict(),
             "drawings": [d.to_dict() for d in self.drawings if d.kind in SAVED_DRAWING_KINDS],
             "markers": [m.to_dict() for m in sorted(self.markers, key=lambda m: m.frame)],
@@ -59,13 +54,7 @@ class ClipData:
         version = data.get("version", 0)
         if version > FORMAT_VERSION:
             raise ValueError(f"File format version {version} is newer than this app supports")
-        garmin = None
-        if data.get("garmin") is not None:
-            # A damaged Garmin link must not discard markers or run details.
-            with suppress(ValueError, TypeError, KeyError):
-                garmin = GarminBinding.from_dict(data["garmin"])
         return cls(
-            garmin=garmin,
             run=RunInfo.from_dict(data.get("run", {})),
             drawings=[
                 Drawing.from_dict(d)

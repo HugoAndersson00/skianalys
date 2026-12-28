@@ -49,7 +49,7 @@ def fingerprint(
     context: FeedbackContext,
     model: str,
 ) -> str:
-    """No athlete identity, transient drawings, credentials or Garmin data in this key."""
+    """No athlete identity, transient drawings or credentials in this key."""
     stat = Path(video).stat()
     payload = {
         "video": [stat.st_size, stat.st_mtime_ns],

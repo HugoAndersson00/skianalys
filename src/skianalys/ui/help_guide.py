@@ -10,7 +10,6 @@ SECTIONS = [
     ("play", "Watching and stepping"),
     ("draw", "Drawing (telestrator)"),
     ("timing", "Timing: gates and splits"),
-    ("garmin", "Garmin recordings and synchronization"),
     ("compare", "Comparing runs"),
     ("side", "Side by side"),
     ("tracking", "Body tracking"),
@@ -249,39 +248,6 @@ peaks, plus averages for left and right turns, so asymmetries stand out. Double-
 turn to go there. <b>Analysis → Export</b> saves the metrics per frame or per turn as CSV.</p>
 
 
-<h2 id="garmin">Garmin recordings and synchronization</h2>
-<p>Open a video, then choose <b>File &gt; Import Garmin session...</b> and select the
-original FIT from the Alpine Training watch app. The first import asks for the watch
-wearer's name; use the skier name in the Timing panel. <b>Skier...</b> changes the default
-or a session's owner.</p>
-<p>The <b>Garmin</b> panel links a run automatically when the camera recording time
-overlaps exactly one imported run for that skier. It says <i>Estimated from camera time</i>.
-A video can begin anywhere in the run. Choose the session and run yourself when the
-timestamp is missing, no run matches, or several runs overlap. Inspection is listed
-separately; incomplete runs remain available.</p>
-<ul>
-<li>The panel shows speed, heart rate, elevation and GPS quality. Graphs and the offline
-GPS track follow the displayed frame. Missing values and recording gaps remain blank.</li>
-<li>Use <b>Offset</b>, the fine slider or the frame buttons to adjust alignment.
-Ctrl+Z/Ctrl+Y undo/redo adjustments. A negative offset means the clip begins partway
-through the run.</li>
-<li>For a recognizable frame, enter the matching <b>Run time</b> and click <b>Match this
-frame</b>. Shift-click a graph or GPS point to select a recorded sync point without
-moving the video. A normal click seeks to that point when it is visible in the clip.</li>
-<li><b>Camera settings</b> lets you name cameras and choose a timezone for timestamps
-without an offset. Repeated daylight-saving clock times need a first/second occurrence choice.</li>
-<li><b>Use for camera</b> applies a corrected clock offset to other clips from that camera
-in this training session. Other manually adjusted clips keep their offsets.
-<b>Reset to automatic</b> returns to the timestamp estimate when available.</li>
-<li><b>Unlink</b> removes only the Garmin association. Timing markers, tracking and drawings
-remain independent. Alignment saves with the video's sidecar.</li>
-</ul>
-<p>Keep the hidden <b>.skianalys/garmin/</b> folder with the videos when moving/backing up
-the project. It contains copied originals and the session library. The source FIT is
-never moved or modified. Filesystem modification dates are not used for matching.
-This version imports saved FIT files; it does not transfer over Bluetooth or add
-Garmin captions to shared videos.</p>
-
 <h2 id="share">Sharing: export and snapshots</h2>
 <ul>
 <li><b>File → Export video...</b> (Ctrl+E): an MP4 with the skeleton and a caption (athlete,
@@ -336,8 +302,8 @@ number it quotes must match a measurement. <b>More &gt; AI settings</b> takes yo
 OpenAI API key and lets you pick the model: gpt-6-luna (default, fast and cheapest),
 gpt-6.1-sol (balanced) or gpt-6-astra (strongest), with their prices; you can also type
 another model's name. Keys stay in memory unless you opt into
-Windows Credential Manager; API usage is billed by OpenAI. Audio, athlete metadata,
-filenames and Garmin readings are never sent, but images can identify the skier or place.</p>
+Windows Credential Manager; API usage is billed by OpenAI. Audio, athlete metadata and
+filenames are never sent, but images can identify the skier or place.</p>
 <p>The <b>Turns</b> tab lists every measured turn; double-click to seek, <b>Replay selected
 turn</b> loops it. <b>Details</b> shows every measurement (all turns, left- and
 right-leaning on screen) with its definition, and the AI's verdict on each finding.
@@ -349,8 +315,7 @@ setup makes an AI report outdated. <b>More &gt; Copy report</b> copies the repor
 <h2 id="files">Files and saving</h2>
 <p>Everything saves automatically, next to the video:</p>
 <ul>
-<li><i>&lt;video&gt;.skianalys.json</i>: run details, markers, vertical references
-and Garmin alignment.</li>
+<li><i>&lt;video&gt;.skianalys.json</i>: run details, markers and vertical references.</li>
 <li><i>&lt;video&gt;.skianalys.pose.npz</i>: the tracking.</li>
 <li><i>&lt;video A&gt;.skianalys.overlay-&lt;video B&gt;.npz</i>: how run B lines up with
 run A for the overlay, with any pinned gates. Delete it to line them up from scratch.</li>

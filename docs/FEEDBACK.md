@@ -157,7 +157,7 @@ two team SL clips a run used about 14–19k input and 3k output tokens.
 ## Privacy, cost and storage
 
 - **Privacy.** Key frames, measurements and course context are sent only when the user
-  clicks **Get AI coaching**. Audio, athlete metadata, filenames and Garmin data are
+  clicks **Get AI coaching**. Audio, athlete metadata and filenames are
   excluded, but images can still identify a person or place. Keys stay in memory unless
   the user opts into Windows Credential Manager, and they are never written to QSettings
   or a sidecar.

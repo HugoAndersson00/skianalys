@@ -49,19 +49,10 @@ def self_test(report: Path) -> int:
                 out.mux(stream.encode(av.VideoFrame.from_ndarray(image, format="bgra")))
             out.mux(stream.encode())
 
-        from skianalys.core.garmin.alignment import CaptureMetadata
-        from skianalys.core.garmin.fit import decode_fit
-
-        capture = CaptureMetadata("2026-07-01T12:00:00")
-        assert capture.utc_ms("Europe/Stockholm") < capture.utc_ms("UTC")
-        metadata, samples = decode_fit(Path(__file__).with_name("assets") / "garmin-example.fit")
-        assert len(metadata["runs"]) == 2 and len(samples) == 13
-        assert metadata["runs"][0]["duration_ms"] == 4500
-
         paths = [find_model(spec) for spec in (DETECTOR, POSE)]
         if None in paths:
             report.write_text(
-                "ok: video, Garmin FIT, timezones and feedback; models not downloaded yet "
+                "ok: video and feedback; models not downloaded yet "
                 "(fetched on first tracking)\n"
             )
             return 0
@@ -69,7 +60,7 @@ def self_test(report: Path) -> int:
         boxes, _ = Detector(paths[0])(frame)
         kps, scores = PoseModel(paths[1])(frame, np.array([600, 300, 680, 500], np.float32))
         report.write_text(
-            f"ok: video, Garmin FIT, timezones and feedback; detector {len(boxes)} boxes, "
+            f"ok: video and feedback; detector {len(boxes)} boxes, "
             f"pose {kps.shape}, "
             f"models in {paths[0].parent}\n"
         )
